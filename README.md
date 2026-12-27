@@ -14,7 +14,7 @@ cp .env.example .env
 uv run --no-project uvicorn app.main:app --reload
 ```
 
-Open <http://127.0.0.1:8000/>. To enable live questions, set `OPENAI_API_KEY` and `RENTAL_ENABLE_MODEL=1` in your local `.env`. The app reads `OPENAI_MODEL` and defaults to `gpt-6.2-sol`. Phase 1A supports this model for the full-corpus workflow. Each question can make up to three billable requests. The app sends questions to OpenAI with response storage disabled and does not log their contents. Leave out identifying details. The first token count may download the public tokenizer vocabulary.
+Open <http://127.0.0.1:8000/>. To enable live questions, set `OPENAI_API_KEY` and `RENTAL_ENABLE_MODEL=1` in your local `.env`. The app reads `OPENAI_MODEL` and defaults to `gpt-6.2-sol`. Phase 1A supports this model for the full-corpus workflow. Each hybrid question makes one embedding request and up to three billable LLM requests. Expand **Token usage and estimated cost** to see individual calls. The app sends questions to OpenAI with response storage disabled and does not log their contents. Leave out identifying details. The first token count may download the public tokenizer vocabulary.
 
 ## Legislative snapshots
 
@@ -33,14 +33,26 @@ uv run --no-project python -m app.legislation --retrieved-on 2026-12-28
 
 To update both snapshots from the official current pages, run `uv run --no-project python -m app.legislation --download --retrieved-on YYYY-MM-DD` with the actual Queensland retrieval date. Review changes in source structure and update version-specific test expectations when the instruments change.
 
+## Build the retrieval index
+
+After configuring your API key, build the index once as the final step of legislative ingestion.
+
+```sh
+uv run --no-project python -m app.retrieval --allow-paid
+```
+
+The command sends only public legislative text and structural headings to OpenAI's [text-embedding-3-small](https://developers.openai.com/api/docs/models/text-embedding-3-small). The initial 1,383 units use about 264,740 embedding input tokens, or US$0.0053 at the published Standard rate. The generated NumPy index is local and ignored by Git. Rerun the command after updating the snapshots. Identical embedding inputs reuse their stored vectors. A missing or stale index stops hybrid retrieval with a setup message before making a question embedding request.
+
+`RENTAL_RETRIEVAL_METHOD=hybrid` is the default. Use `keyword` for a keyword-only comparison or while setting up the index. The environment settings in `.env.example` control each search's candidate count, score threshold and the final candidate limit. The initial limits are 24 semantic matches, 24 keyword matches and up to 36 combined candidates.
+
 ## How answers are built
 
-1. The model reads the full processed text and selects provision IDs.
-2. Python resolves these IDs to the stored source text and assigns line numbers.
-3. The model drafts individual statements, citing line spans for every legal claim.
-4. Python rejects invalid citations and copies evidence from the stored text. A separate model call reviews whether that evidence supports the whole claim, including conditions and exceptions. Unsupported claims are withheld and the app can give a partial answer or abstain.
+1. Hybrid retrieval embeds the question, ranks local legislative units by cosine similarity, and ranks headings and text by BM25. Explicit references are prioritised, and the two ranked lists are merged by provision ID.
+2. The model sees only the ranked candidates and selects the directly relevant provisions. Expand **Retrieval candidates** to see everything it considered and why it ranked.
+3. Python retrieves the selected legislative text and assigns excerpt line numbers. Natural retrieval units include Act and Regulation sections, schedule clauses and individual dictionary entries.
+4. The model drafts claims using those numbered lines. Python copies the exact evidence text, rejects invalid spans and sends the draft to a separate evidence review. Unsupported claims are withheld.
 
-The full selection corpus is **250,973 tokens** with `o200k_base`, including provision identifiers and headings. The app estimates request tokens locally using `o200k_base`, with 8,192 output tokens and 4,096 tokens reserved for request framing. The estimate fits GPT-6.2 Sol’s documented [922,000-token input limit and 1,050,000-token context window](https://developers.openai.com/api/docs/models/gpt-6.2-sol). Provider accounting and account rate limits still apply. Context fit does not measure retrieval accuracy.
+The usage panel reports the provider's token counts by call, including cached input and reasoning tokens. Reasoning tokens are included in billed output and are counted only once. Dollar figures are estimates using published [GPT-6.2 Sol rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol) and embedding rates. They are not invoice totals. The app does not send full-corpus selection requests. The original 250,973-token selection workflow is preserved at the local Git tag `phase-1a-full-context`.
 
 The app has only the two displayed consolidations. A material missing provision, fact or outside source may prevent a conclusion. Model review can miss errors even when citations and excerpts are exact.
 
@@ -58,6 +70,6 @@ With paid requests authorized and configured, run the synthetic cases from the p
 PYTHONPATH=. uv run --no-project python tests/evaluate_live.py --allow-paid
 ```
 
-Use `--topic 'Pet'` for one case. The runner checks expected retrieval coverage and outcome and prints claims with exact supporting lines for human assessment against the rubrics. Offline tests do not establish live retrieval or interpretation accuracy.
+Use `--topic 'Pet'` for one case. The JSON report includes candidates, selected provision IDs, expected provisions missing at each stage, claim evidence for the human rubric, API token usage by call, estimated cost and end-to-end time. Use `--baseline PATH` to compare against an existing full-context report supplied as a JSON array keyed by case topic. Differences in provisions and outcomes should be checked against the authoritative sources and the rubric. The current runner only makes requests with the configured retrieval method. Offline tests do not establish live retrieval or interpretation accuracy.
 
 See [PROJECT.md](PROJECT.md) for the project brief and [ROADMAP.md](ROADMAP.md) for phase status.

@@ -39,18 +39,32 @@ def test_question_route_renders_validated_result(monkeypatch):
             Decision(key=f"reason:{identifier}", approved=True),
         ]),
     }
-    monkeypatch.setattr(main, "configured_model", lambda: lambda schema, *_: outputs[schema])
+    def configured_model(measurements):
+        def ask(schema, *_):
+            measurements.append({
+                "stage": schema.__name__, "input_tokens": 100, "cached_input_tokens": 20,
+                "output_tokens": 10, "reasoning_tokens": 3, "estimated_usd": .000262, "seconds": .1,
+            })
+            return outputs[schema]
+        return ask
+
+    monkeypatch.setattr(main, "configured_model", configured_model)
+    monkeypatch.setattr(main, "configured_embeddings", lambda *_: None)
+    monkeypatch.setattr(main, "hybrid_search", lambda question, units, *_: {identifier: units[identifier]})
 
     response = client.post("/answer", json={"question": "When can the rent increase?"})
 
     assert response.status_code == 200
     html = response.text
+    assert html.index("Retrieval candidates (1)") < html.index("Retrieved legislation")
     assert html.index("Retrieved legislation") < html.index("Interpretation and assumptions")
     assert html.index("Interpretation and assumptions") < html.index("Answer and user guidance")
     assert "Minimum period before rent can be increased" in html
     assert "#sec.93" in html
     assert "less than 12 months after the last rent increase" in html
     assert "&lt;script&gt;" in html
+    assert "Cached input" in html and "Reasoning" in html
+    assert "0.00078600" in html
 
 
 def test_model_access_disabled_by_default(monkeypatch):

@@ -19,6 +19,27 @@
     </ul>
   {% endif %}
 {% endmacro %}
+<details class="retrieval-details">
+  <summary>Retrieval candidates ({{ result.candidates | length }})</summary>
+  <p>Ranked candidates supplied to the model for relevance assessment.</p>
+  <ol>
+  {% for candidate in result.candidates %}
+    <li>
+      <a href="{{ candidate.url }}">{{ candidate.label }} {{ candidate.heading }}</a>
+      · {{ candidate.instrument.title }} · Version {{ candidate.instrument.version }}
+      {% if candidate.semantic_rank %} · semantic rank {{ candidate.semantic_rank }}{% endif %}
+      {% if candidate.keyword_rank %} · keyword rank {{ candidate.keyword_rank }}{% endif %}
+      {% if candidate.explicit_match %} · explicit reference{% endif %}
+      <details>
+        <summary>Candidate text</summary>
+        <blockquote>{{ candidate.text }}</blockquote>
+      </details>
+    </li>
+  {% else %}
+    <li>No candidates met the configured thresholds.</li>
+  {% endfor %}
+  </ol>
+</details>
 <section>
   <h2>Retrieved legislation</h2>
   {% for provision in result.sections %}
@@ -69,3 +90,29 @@
   <p class="scope">This prototype uses only the two stored Queensland instruments and their displayed versions.
     Automated evidence review can miss errors. This is legislative research, not legal advice.</p>
 </section>
+
+{% if result.measurements %}
+<details class="retrieval-details">
+  <summary>Token usage and estimated cost</summary>
+  <p>Token counts come from OpenAI. Cost is estimated in US dollars at Standard list rates.
+    Input includes cached tokens. Output includes reasoning tokens.</p>
+  <div class="usage-table">
+    <table>
+      <thead><tr><th>Call</th><th>Input</th><th>Cached input</th><th>Output</th><th>Reasoning</th>
+        <th>Est. USD</th><th>Seconds</th></tr></thead>
+      <tbody>
+      {% for call in result.measurements %}
+        <tr><th scope="row">{{ call.stage }}</th><td>{{ call.input_tokens | default('Unavailable') }}</td>
+          <td>{{ call.cached_input_tokens | default('–') }}</td><td>{{ call.output_tokens | default('–') }}</td>
+          <td>{{ call.reasoning_tokens | default('–') }}</td>
+          <td>{{ '%.8f' | format(call.estimated_usd) if call.estimated_usd is not none else '–' }}</td>
+          <td>{{ call.seconds }}</td></tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><th scope="row" colspan="5">Measured calls total</th>
+        <td>{{ '%.8f' | format(result.measurements | rejectattr('estimated_usd', 'none') | sum(attribute='estimated_usd')) }}</td>
+        <td>{{ '%.2f' | format(result.measurements | sum(attribute='seconds')) }}</td></tr></tfoot>
+    </table>
+  </div>
+</details>
+{% endif %}

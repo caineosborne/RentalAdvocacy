@@ -10,7 +10,8 @@ from openai import OpenAIError
 from pydantic import BaseModel, Field
 
 from app.legislation import load_corpus
-from app.model import ModelUnavailable, configured_model
+from app.model import ModelUnavailable, configured_embeddings, configured_model
+from app.retrieval import EMBEDDING_MODEL, DIMENSIONS, RetrievalSettings, hybrid_search, retrieval_units
 from app.workflow import answer_question
 
 
@@ -41,7 +42,14 @@ def submit_question(request: Request, form: Question):
     if not question:
         raise HTTPException(422, "Enter a rental law question.")
     try:
-        result = answer_question(question, load_corpus(), configured_model())
+        measurements = []
+        ask = configured_model(measurements)
+        settings = RetrievalSettings.from_environment()
+        embed = configured_embeddings(EMBEDDING_MODEL, DIMENSIONS, measurements) if settings.method == "hybrid" else None
+        candidates = hybrid_search(question, retrieval_units(load_corpus()), embed, settings)
+        result = answer_question(question, candidates, ask)
+        result["candidates"] = list(candidates.values())
+        result["measurements"] = measurements
     except ModelUnavailable as error:
         raise HTTPException(503, str(error)) from error
     except (OSError, ValueError, OpenAIError) as error:

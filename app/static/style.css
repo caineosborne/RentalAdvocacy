@@ -36,3 +36,8 @@ summary { cursor: pointer; }
 .claims > li { margin-block: .75rem; }
 .evidence { margin-block: .3rem; }
 blockquote { white-space: pre-wrap; overflow-wrap: anywhere; margin-inline: .75rem; }
+
+.retrieval-details { margin-block: 1rem; }
+.retrieval-details li { margin-block: .45rem; }
+.usage-table { overflow-x: auto; }
+.usage-table th, .usage-table td { text-align: left; padding: .3rem .55rem; }

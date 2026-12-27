@@ -136,9 +136,11 @@ def validate_evidence(interpretation, retrieved):
     return rows
 
 
-def answer_question(question, corpus, ask_model):
-    selection = ask_model(Selection, SELECT, corpus_text(corpus) + "\n\nQuestion:\n" + question)
-    retrieved = retrieve_sections(selection, corpus)
+def answer_question(question, candidates, ask_model):
+    if not candidates:
+        return {"sections": [], "rows": [], "outcome": "insufficient"}
+    selection = ask_model(Selection, SELECT, corpus_text(candidates) + "\n\nQuestion:\n" + question)
+    retrieved = retrieve_sections(selection, candidates)
     if not retrieved:
         return {"sections": [], "rows": [], "outcome": "insufficient"}
 
