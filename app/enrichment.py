@@ -10,6 +10,7 @@ from app.model import tokenizer
 
 METHOD_LABELS = {
     "initial": "Initial RAG retrieval",
+    "procedure": "Procedure lookup",
     "forward": "Forward reference",
     "reverse": "Reverse reference",
     "definition": "Legislative definition",
@@ -147,7 +148,7 @@ def enrich_context(question, initial, corpus, units, index, settings):
     universe = {**corpus, **units}
     definitions = dictionary_entries(index)
     retrieved = {
-        key: {**record, "provenance": provenance("initial", reason=record.get("reason", ""))}
+        key: {**record, "provenance": provenance("procedure" if record.get("procedure_topic") else "initial", reason=record.get("reason", ""))}
         for key, record in initial.items()
     }
     pending = deque(retrieved)

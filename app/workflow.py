@@ -22,8 +22,9 @@ given way to calculate it. Distinguish signing, commencement and end dates. Expl
 the question or form override defaults. Separate facts extracted from the question from facts
 entered on the form. A form value of Not sure is uncertainty, not agreement to the default.
 If stated facts conflict, identify both and do not silently choose between them.
-Use material defaults for an ordinary private Queensland residential tenancy on a fixed-term
-agreement, subject to the supplied facts and uncertainty. For a current or prospective question,
+Use an ordinary private Queensland residential tenancy as the common case, subject to the
+supplied facts and uncertainty. Leave fixed-term versus periodic unspecified unless supported
+by the facts. Discuss that distinction only if it materially affects the answer. For a current or prospective question,
 use the supplied current consolidation where appropriate. Do not demand an exact event date
 just to apply it, or treat a version date as a provision's commencement date. Consider material
 transitional rules. Do not apply current wording to historical events without supporting
@@ -37,15 +38,28 @@ material alternatives when facts are uncertain. Do not select unrelated accommod
 just to cover every case. Prefer provisions supplying evidence for a reasonable interpretation,
 even if they do not use the words in the question. Give a short topic-based reason for each ID.
 Use outside_scope only if the material question requires authority outside these instruments
-and there is no meaningful rental provision to select.
+and there is no meaningful rental provision to select. Consider procedural provisions alongside
+the substantive rule: who to contact, the next required step, the event that starts any deadline,
+and what happens if the issue is unresolved. The local procedure matches in the case are
+retrieval leads, not an assessment that every provision applies.
 """
+PRACTICAL_TIPS = {
+    "photos": "Keep dated photos of the condition or damage.",
+    "follow_up_in_writing": "After a phone call, send a short written summary of what you discussed.",
+    "notices": "Keep a copy of the notices and note when you received them.",
+    "receipts": "Keep copies of invoices, receipts and messages about the work.",
+}
+
 INTERPRET = SCOPE + FACTS + """
 Address an ordinary tenant directly in clear Australian English. Say “you” and “landlord”
-in explanations and explain unfamiliar terms. Lead with a short answer when the evidence
-supports one. Then provide practical rights, obligations or options supported by the evidence.
-Omit uncited practical suggestions, including recordkeeping tips, even when they might be
-sensible. Do not combine a statutory instruction and an unrelated practical tip in one row.
-Include only alternatives that could materially change the answer, after the main scenario.
+in explanations and explain unfamiliar terms. Start with the common-case result and its
+immediate next action. Translate the provisions into steps the renter can take, in the order
+they can take them. If one missing fact changes the result, give both branches up front,
+with the next action for each. Do not bury a time-sensitive notice or dispute step in a
+later explanation. Cite both branches and any legal instruction. For a bond payment dispute,
+distinguish the time to respond after receiving the authority's notice from the landlord's
+separate evidence deadline. For emergency repairs, cover who to contact first, the conditions
+for arranging work, and the cap and reimbursement steps when relevant.
 
 Return separate atomic rows:
 - fact: a material fact the user stated in the question; form_fact: a material fact entered
@@ -54,6 +68,9 @@ Return separate atomic rows:
   itself when the conclusion materially relies on it. Do not invent lease dates.
 - conflict: a discrepancy between stated facts; missing: a genuinely material unknown.
 - limitation: a specific uncertainty, historical gap or outside dependency. Avoid generic warnings.
+- practical_tip: an optional, relevant recordkeeping suggestion, never a legal instruction or
+  deadline. Put only a practical-tip ID in statement. Use an empty evidence list and
+  not_applicable as the basis. Keep these separate from legal guidance.
 - answer, interpretation, condition and guidance: legislative statements. Cite numbered evidence
   spans for every material part, including relevant qualifications. Put statutory references
   in the evidence spans rather than writing out citation strings in the answer.
@@ -75,7 +92,7 @@ reasonable disclosed assumptions. Use partial for useful information with materi
 unresolved; insufficient if nothing meaningful can be answered; outside_scope if the material
 question requires unavailable outside authority. Do not include unrelated legislation just
 because it was retrieved.
-"""
+""" + "\nAvailable practical-tip IDs: " + json.dumps(PRACTICAL_TIPS, ensure_ascii=False)
 REVIEW = SCOPE + FACTS + """
 Review each proposed row against the question, form details and supplied provisions. Approve
 topic descriptions only if they accurately describe relevance and contain no legal claims.
@@ -84,6 +101,10 @@ interpretation even without verbatim statutory wording. Reject a claim if it ign
 exception or conflict, overstates the effect of silence, or relies on missing or outside authority.
 Check that the answer distinguishes a legal duty from an option or a practical way to meet it.
 Reject mixed rows that combine a supported legal instruction with an uncited practical tip.
+Approve a practical_tip only when clearly optional and useful to this renter; it is not legal
+evidence. In the common case, check that the answer gives the result and an immediate next
+action. If an unknown fact changes the next action materially, check that both plausible
+branches are supported. Check that procedural deadlines are linked to the correct event.
 Approve facts only from their stated source. Check that material defaults are disclosed and
 that specific uncertainties are proportionate. Return an approval decision per supplied key.
 
@@ -124,7 +145,7 @@ class Span(ModelOutput):
 
 class Row(ModelOutput):
     kind: Literal["fact", "form_fact", "default_assumption", "assumption", "conflict",
-                  "missing", "limitation", "interpretation", "condition", "answer", "guidance"]
+                  "missing", "limitation", "interpretation", "condition", "answer", "guidance", "practical_tip"]
     basis: Literal["explicit_requirement", "supported_interpretation", "not_applicable"] = "not_applicable"
     statement: str
     evidence: list[Span]
@@ -209,6 +230,14 @@ def validate_evidence(interpretation, retrieved):
     for index, row in enumerate(interpretation.rows):
         if not row.statement.strip() or (row.kind in LEGAL and not row.evidence):
             continue
+        if row.kind == "practical_tip":
+            statement = PRACTICAL_TIPS.get(row.statement)
+            if statement is None or row.evidence or row.basis != "not_applicable":
+                continue
+            rows[f"row:{index}"] = {
+                "kind": row.kind, "basis": row.basis, "statement": statement, "evidence": [],
+            }
+            continue
         evidence = []
         for span in row.evidence:
             record = retrieved.get(span.provision_id)
@@ -236,9 +265,22 @@ def answer_question(question, candidates, ask_model, *, case_details=None, enric
         "question": question, "queensland_today": queensland_today().isoformat(),
         "case_details": case_details if case_details is not None else Question(question=question).case_details(),
     }
+    procedure = {
+        key: record["procedure_topic"] for key, record in candidates.items()
+        if record.get("procedure_topic")
+    }
+    if procedure:
+        case["procedure_candidates"] = procedure
     selection_input = corpus_text(candidates) + "\n\nCase:\n" + json.dumps(case, ensure_ascii=False)
     selection = ask_model(Selection, SELECT, selection_input)
     retrieved = retrieve_sections(selection, candidates)
+    if procedure and not (selection.outside_scope and not retrieved):
+        procedure_selection = Selection(provisions=[
+            SelectionItem(provision_id=key, reason=topic) for key, topic in procedure.items()
+        ])
+        for key, record in retrieve_sections(procedure_selection, candidates).items():
+            # Preserve the procedure reason even when the model also selected this provision.
+            retrieved[key] = record
     if not retrieved:
         outcome = "outside_scope" if selection.outside_scope else "insufficient"
         return {"sections": [], "rows": [], "outcome": outcome, "dependencies": [],
@@ -257,7 +299,7 @@ def answer_question(question, candidates, ask_model, *, case_details=None, enric
         ]
     draft = ask_model(Interpretation, INTERPRET, json.dumps(context, ensure_ascii=False))
     rows = validate_evidence(draft, retrieved)
-    reasons = {f"reason:{key}": retrieved[key]["reason"] for key in initial_ids}
+    reasons = {f"reason:{key}": retrieved[key]["reason"] for key in initial_ids if key not in procedure}
 
     review_input = {**context, "rows": rows, "relevance_reasons": reasons}
     review = ask_model(Review, REVIEW, json.dumps(review_input, ensure_ascii=False))
@@ -267,7 +309,7 @@ def answer_question(question, candidates, ask_model, *, case_details=None, enric
         decisions[decision.key] = decision.key not in decisions and decision.approved
     approved = [row for key, row in rows.items() if decisions.get(key)]
     sections = [
-        {**section, "reason": section["reason"] if key not in initial_ids or decisions.get(f"reason:{key}")
+        {**section, "reason": section["reason"] if key in procedure or key not in initial_ids or decisions.get(f"reason:{key}")
          else "Selected for review. The relevance explanation could not be verified."}
         for key, section in retrieved.items()
     ]

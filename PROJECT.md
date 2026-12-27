@@ -158,7 +158,7 @@ Distinguish between:
 - Rights or options available under legislation.
 - Practical suggestions that are not legislative requirements.
 
-Non-legislative practical suggestions should either be excluded or clearly identified as such, without implying that they have statutory authority.
+Optional recordkeeping tips are reviewed and labelled separately from cited legal guidance. Lead with the common-case result and next action. When a missing fact determines which rule applies, explain both actionable outcomes up front.
 
 ### 3.5 Limitations and Missing Information
 
@@ -217,7 +217,7 @@ Functionality:
 - Identify insufficient legislative coverage.
 - Prevent unsupported legal conclusions from reaching the user.
 
-The original full-context prototype established a working baseline. The live app now uses local semantic similarity and BM25 ranking to narrow the selection prompt. The model selects from those candidates. Keyword-only retrieval is available for comparison. The full-context prototype remains available at Git revision `0fca7ba` and does not run as part of the live app.
+The original full-context prototype established a working baseline. The live app now uses local semantic similarity and BM25 ranking to narrow the selection prompt. The model selects from those candidates. Targeted local lookups keep payment, notice and dispute provisions together for bond deductions, and contact, authorisation, spending and reimbursement provisions together for emergency repairs. Keyword-only retrieval is available for comparison. The full-context prototype remains available at Git revision `0fca7ba` and does not run as part of the live app.
 
 #### Phase 1B — Legislative Context Enrichment
 
@@ -272,7 +272,7 @@ Detect references to external legislation, but do not retrieve them during Phase
 
 The single-question assistant addresses Queensland tenants in plain Australian English. It gives the validated answer and practical options first, followed by interpretation, full legislative evidence and collapsed retrieval diagnostics. Inline citations link to the provision and identify a supporting subsection where the stored lines make that clear.
 
-Optional tenancy details separate accommodation type, agreement type, signing, commencement, end and event dates. The current date in Queensland anchors relative dates. Explicit facts override defaults. A selection of “Not sure” remains uncertain. The assistant flags conflicting facts and uses an ordinary private fixed-term residential tenancy and a current or prospective situation only as working assumptions where appropriate.
+Optional tenancy details separate accommodation type, agreement type, signing, commencement, end and event dates. The current date in Queensland anchors relative dates. Explicit facts override defaults. A selection of “Not sure” remains uncertain. The assistant flags conflicting facts and uses an ordinary private residential tenancy and a current or prospective situation only as working assumptions where appropriate. Fixed-term status matters only where it changes the answer.
 
 The interpretation and review stages distinguish express legislative rules from reasonable interpretations supported by the cited provisions. Review checks each claim independently and preserves supported portions. Generic caveats or undisputed defaults do not make an otherwise supported answer partial. A question is outside scope if it materially requires unavailable outside authority. An insufficient outcome is reserved for cases with no meaningful supported answer.
 

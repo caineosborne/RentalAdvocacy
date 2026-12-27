@@ -30,9 +30,6 @@
   {% elif result.outcome == 'insufficient' %}
     <p>I couldn’t determine an answer from the available legislation and facts.</p>
   {% else %}
-    {% if result.outcome == 'partial' %}
-      <p class="answer-status">Partial answer</p>
-    {% endif %}
     {% for row in answers %}
       <p>{{ row.statement }} {{ citations(row) }}</p>
     {% else %}
@@ -42,6 +39,7 @@
   {{ rows_of('guidance', 'What you can do') }}
   {{ rows_of('condition', 'When the answer may differ') }}
   {% if lead_limitation %}<p>{{ lead_limitation.statement }}</p>{% endif %}
+  {{ rows_of('practical_tip', 'Optional practical tips') }}
 </section>
 
 <section aria-labelledby="interpretation-title">
@@ -109,6 +107,7 @@
       {% if candidate.semantic_rank %} · semantic rank {{ candidate.semantic_rank }}{% if candidate.semantic_score is not none %} ({{ '%.3f'|format(candidate.semantic_score) }}){% endif %}{% endif %}
       {% if candidate.keyword_rank %} · keyword rank {{ candidate.keyword_rank }}{% if candidate.keyword_score is not none %} ({{ '%.3f'|format(candidate.keyword_score) }}){% endif %}{% endif %}
       {% if candidate.explicit_match %} · explicit reference{% endif %}
+      {% if candidate.procedure_topic %} · Procedure lookup: {{ candidate.procedure_topic }}{% endif %}
       <details>
         <summary>Candidate text</summary>
         <blockquote>{{ candidate.text }}</blockquote>

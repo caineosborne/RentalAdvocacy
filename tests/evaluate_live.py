@@ -105,9 +105,12 @@ def main():
             "topic": case["topic"], "question": case["question"],
             "candidate_ids": list(candidates), "retrieved": retrieved,
             "initial_ids": result.get("initial_ids", []),
+            "procedure_provisions": [
+                section["id"] for section in result["sections"] if section["provenance"]["method"] == "procedure"
+            ],
             "added_provisions": {
                 section["id"]: section["provenance"]
-                for section in result["sections"] if section["provenance"]["method"] != "initial"
+                for section in result["sections"] if section["id"] not in result.get("initial_ids", [])
             },
             "dependencies": result["dependencies"],
             "missing_from_candidates": sorted(required - candidates.keys()),

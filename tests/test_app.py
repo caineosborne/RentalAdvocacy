@@ -168,7 +168,8 @@ def test_optional_defaults_are_not_user_facts():
 
     assert context["user_supplied"] == {}
     assert context["defaults"]["accommodation_type"] == "general residential tenancy"
-    assert context["defaults"]["agreement_type"] == "fixed-term agreement"
+    assert "agreement_type" not in context["defaults"]
+    assert context["unknown_on_form"]["agreement_type"] == "not supplied on the form"
     assert context["defaults"]["event_date"].startswith("current or prospective")
     assert context["unknown_on_form"]["agreement_start"] == "not supplied on the form"
     assert "agreement_start" not in context["defaults"]

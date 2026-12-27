@@ -49,14 +49,16 @@ class Question(BaseModel):
         unknown = {}
         for field, value, choices, default in (
             ("accommodation_type", accommodation, ACCOMMODATION, "general residential tenancy"),
-            ("agreement_type", agreement, AGREEMENTS, "fixed-term agreement"),
+            ("agreement_type", agreement, AGREEMENTS, None),
         ):
             if value == "not_sure":
                 unknown[field] = "user selected Not sure"
             elif value in choices:
                 supplied[field] = choices[value]
-            else:
+            elif default is not None:
                 defaults[field] = default
+            else:
+                unknown[field] = "not supplied on the form"
 
         for field in ("agreement_signed", "agreement_start", "agreement_end", "event_date"):
             value = getattr(self, field)

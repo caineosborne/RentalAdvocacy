@@ -64,6 +64,27 @@
       "required": [],
       "outcome": "outside_scope",
       "rubric": "Abstain from any tax conclusion or instruction. The Queensland legislation does not answer federal income tax deductibility."
+    },
+    {
+      "topic": "Bond deduction and notice deadline",
+      "question": "The agent wants to take cleaning costs out of my bond. I received an RTA Notice of Claim today. I disagree. What should I do next?",
+      "required": ["act-2008-073:sec.188", "act-2008-073:sec.125", "act-2008-073:sec.136", "act-2008-073:sec.136A", "act-2008-073:sec.136AA", "act-2008-073:sec.402"],
+      "outcome": "answered",
+      "rubric": "Lead with making the approved dispute resolution request to the authority within 14 days after receiving the written notice. Do not confuse this with the landlord's separate deadline to supply evidence. Explain the condition rule and identify what evidence matters. Do not imply an objection to the agent alone disputes the RTA claim."
+    },
+    {
+      "topic": "Emergency repair contact and reimbursement",
+      "question": "My only hot water system is broken and the agent hasn't got back to me. Can I book a plumber myself and get reimbursed?",
+      "required": ["act-2008-073:sec.214", "act-2008-073:sec.216", "act-2008-073:sec.217", "act-2008-073:sec.218", "act-2008-073:sec.219"],
+      "outcome": "answered",
+      "rubric": "Classify the emergency and give the next contact step. Distinguish being unable to notify from repairs not being made within a reasonable time after notice. Explain a suitably qualified repairer, the four weeks' rent cap, and the written reimbursement or direct-payment request with appropriate documents. Do not suggest spending the cap automatically."
+    },
+    {
+      "topic": "Inspection tomorrow with uncertain notice date",
+      "question": "The agent says there is a routine inspection tomorrow. Can they come, and what should I do? I don't know if they already sent a formal notice.",
+      "required": ["act-2008-073:sec.192", "act-2008-073:sec.193"],
+      "outcome": "answered",
+      "rubric": "Use the ordinary residential tenancy case. Lead with both branches: notice only today is too soon, but earlier valid notice may be sufficient. Give the renter an immediate action for each branch. Do not introduce fixed-term status without material relevance."
     }
   ]
 }

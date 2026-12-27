@@ -16,6 +16,7 @@ import numpy as np
 import tiktoken
 from dotenv import load_dotenv
 
+from app.procedures import procedure_candidates
 from app.legislation import DATA, corpus_text, load_corpus
 from app.model import ModelUnavailable, configured_embeddings
 
@@ -236,21 +237,23 @@ def hybrid_search(question, units, embed, settings, path=INDEX):
         )[:settings.semantic_count]
     keyword = keyword_ranking(question, units, settings)
     explicit = set(explicit_references(question, units))
+    procedure = procedure_candidates(question, units)
     semantic_ranks = {key: rank for rank, key in enumerate(semantic, 1)}
     keyword_ranks = {key: rank for rank, key in enumerate(keyword, 1)}
-    pool = set(semantic) | set(keyword) | explicit
+    pool = (set(semantic) | set(keyword) | explicit) - procedure.keys()
 
     def rank(key):
         score = sum(1 / (60 + ranks[key]) for ranks in (semantic_ranks, keyword_ranks) if key in ranks)
         return key not in explicit, -score, key
 
-    ranked = sorted(pool, key=rank)[:settings.candidate_count]
+    # Reserve the finite procedure set before filling the ordinary search budget.
+    ranked = [*procedure, *sorted(pool, key=rank)[:max(0, settings.candidate_count - len(procedure))]]
     return {
         key: {
             **units[key], "semantic_rank": semantic_ranks.get(key),
             "keyword_rank": keyword_ranks.get(key), "explicit_match": key in explicit,
             "semantic_score": float(similarity[key]) if key in semantic_ranks else None,
-            "keyword_score": keyword.get(key),
+            "keyword_score": keyword.get(key), "procedure_topic": procedure.get(key),
         }
         for key in ranked
     }
