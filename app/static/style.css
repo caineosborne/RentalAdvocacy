@@ -1,0 +1,38 @@
+body {
+  color: #1d2935;
+  font-family: system-ui, sans-serif;
+  line-height: 1.6;
+  margin: 0;
+}
+
+main {
+  margin: 4rem auto;
+  max-width: 42rem;
+  padding: 0 1.5rem;
+}
+
+form, section { margin-block: 1.75rem; }
+label, summary { font-weight: 650; }
+textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: .5rem;
+  padding: .75rem;
+  font: inherit;
+}
+button { padding: .6rem 1rem; font: inherit; cursor: pointer; }
+button:disabled { cursor: wait; }
+article {
+  padding: .85rem 1rem;
+  margin-block: .75rem;
+  border: 1px solid #c4ccc9;
+  border-radius: .4rem;
+}
+article h3 { margin-block: .3rem; }
+.instrument, .scope, #privacy { font-size: .92rem; }
+summary { cursor: pointer; }
+.source-lines > li { padding-inline-start: min(calc(var(--depth) * .65rem), 3rem); }
+.claims > li { margin-block: .75rem; }
+.evidence { margin-block: .3rem; }
+blockquote { white-space: pre-wrap; overflow-wrap: anywhere; margin-inline: .75rem; }

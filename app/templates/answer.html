@@ -1,0 +1,71 @@
+{% macro rows_of(kind, heading) %}
+  {% set rows = result.rows | selectattr('kind', 'equalto', kind) | list %}
+  {% if rows %}
+    <h3>{{ heading }}</h3>
+    <ul class="claims">
+      {% for row in rows %}
+      <li>
+        {{ row.statement }}
+        {% for evidence in row.evidence %}
+          <details class="evidence">
+            <summary>{{ evidence.label }} · {{ 'line' if evidence.first_line == evidence.last_line else 'lines' }}
+              {{ evidence.first_line }}{% if evidence.first_line != evidence.last_line %}–{{ evidence.last_line }}{% endif %}</summary>
+            <blockquote>{{ evidence.text }}</blockquote>
+            <a href="{{ evidence.url }}">Official provision</a>
+          </details>
+        {% endfor %}
+      </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+{% endmacro %}
+<section>
+  <h2>Retrieved legislation</h2>
+  {% for provision in result.sections %}
+    <article>
+      <p class="instrument">{{ provision.instrument.title }}</p>
+      <h3>{{ provision.label }} {{ provision.heading }}</h3>
+      <p>{{ provision.hierarchy | join(' / ') }}</p>
+      <p>{{ provision.reason }}</p>
+      <p><a href="{{ provision.url }}">Official text</a> · Version {{ provision.instrument.version }}
+        · Retrieved {{ provision.instrument.retrieved_on }}</p>
+      <details>
+        <summary>Read legislative text</summary>
+        <ol class="source-lines">
+        {% for line in provision.lines %}
+          <li style="--depth: {{ provision.line_depths[loop.index0] }}">{{ line }}</li>
+        {% endfor %}
+        </ol>
+        {% for image in provision.images %}
+          <p><a href="{{ image.url }}">{{ image.label }}</a> in the original, after line {{ image.after_line }}.</p>
+        {% endfor %}
+      </details>
+    </article>
+  {% else %}
+    <p>No relevant provision was retrieved.</p>
+  {% endfor %}
+</section>
+<section>
+  <h2>Interpretation and assumptions</h2>
+  {{ rows_of('fact', 'Facts you supplied') }}
+  {{ rows_of('interpretation', 'How the legislation applies') }}
+  {{ rows_of('assumption', 'Assumptions') }}
+  {{ rows_of('missing', 'Missing information') }}
+  {{ rows_of('condition', 'Conditions and exceptions') }}
+  {% if not (result.rows | rejectattr('kind', 'in', ['answer', 'guidance', 'limitation']) | list) %}
+    <p>No interpretation was verified for display.</p>
+  {% endif %}
+</section>
+<section>
+  <h2>Answer and user guidance</h2>
+  {% if result.outcome == 'insufficient' %}
+    <p>The retrieved legislation and facts did not support a definitive answer.</p>
+  {% elif result.outcome == 'partial' %}
+    <p>The available evidence supports only a partial answer.</p>
+  {% endif %}
+  {{ rows_of('answer', 'Answer') }}
+  {{ rows_of('guidance', 'What you can do') }}
+  {{ rows_of('limitation', 'Limitations and uncertainty') }}
+  <p class="scope">This prototype uses only the two stored Queensland instruments and their displayed versions.
+    Automated evidence review can miss errors. This is legislative research, not legal advice.</p>
+</section>

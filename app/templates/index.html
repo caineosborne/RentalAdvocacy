@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Queensland Rental Law Assistant</title>
+  <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
+  <script defer src="{{ url_for('static', path='/question.js') }}"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Queensland Rental Law Assistant</h1>
+      <p>Ask about Queensland rental legislation and check the provisions behind the answer.</p>
+    </header>
+    <form id="question-form">
+      <label for="question">Your rental law question</label>
+      <textarea id="question" name="question" rows="5" maxlength="4000" required
+        aria-describedby="privacy"></textarea>
+      <p id="privacy">Leave out names, addresses and other identifying details. Questions are sent to OpenAI when model access is enabled.</p>
+      <button type="submit">Check legislation</button>
+    </form>
+    <p id="status" role="status"></p>
+    <div id="result"></div>
+  </main>
+</body>
+</html>
