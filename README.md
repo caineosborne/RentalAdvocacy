@@ -1,6 +1,6 @@
 # Queensland Rental Law Assistant
 
-A local Phase 1A prototype for asking questions about Queensland rental legislation and inspecting the statutory evidence for each claim.
+A local Phase 1B.2 prototype for asking questions about Queensland rental legislation and inspecting the statutory evidence for each claim.
 
 ## Run locally
 
@@ -10,11 +10,15 @@ Use [uv](https://docs.astral.sh/uv/) and Python 3.15.
 uv python install 3.15
 uv venv --python 3.15
 uv pip install -r requirements.txt
-cp .env.example .env
+test -e .env || cp .env.example .env
 uv run --no-project uvicorn app.main:app --reload
 ```
 
-Open <http://127.0.0.1:8000/>. To enable live questions, set `OPENAI_API_KEY` and `RENTAL_ENABLE_MODEL=1` in your local `.env`. The app reads `OPENAI_MODEL` and defaults to `gpt-6.2-sol`. Phase 1A supports this model for the full-corpus workflow. Each hybrid question makes one embedding request and up to three billable LLM requests. Expand **Token usage and estimated cost** to see individual calls. The app sends questions to OpenAI with response storage disabled and does not log their contents. Leave out identifying details. The first token count may download the public tokenizer vocabulary.
+Open <http://127.0.0.1:8000/>. To enable live questions, set `OPENAI_API_KEY` and `RENTAL_ENABLE_MODEL=1` in your local `.env`. Set `OPENAI_MODEL` to a model available to your OpenAI project that supports text input and Structured Outputs in the Responses API. It defaults to `gpt-6.1-terra`. Restart the app after changing `.env`. Your shell environment takes precedence over `.env`. Each hybrid question makes one embedding request and up to three billable LLM requests. Expand **Token usage and estimated cost** to see individual calls. The app sends questions to OpenAI with response storage disabled and does not log their contents. Leave out identifying details. The first token count may download the public tokenizer vocabulary.
+
+The app is for Queensland tenants. The page puts the question and optional tenancy details first, followed by the validated answer, practical next steps and material exceptions. Inline citations jump to the full provision. Below the answer are the interpretation and assumptions, all retrieved legislation, and the collapsed technical candidate list.
+
+The agreement signing, commencement and end dates remain unknown unless supplied. The app uses the Queensland date for relative timing. Unless your question or optional details indicate otherwise, the working scenario is a current or prospective matter under an ordinary private fixed-term residential tenancy. “Not sure” is preserved as uncertainty. A historical question may need a version outside the stored snapshots.
 
 ## Legislative snapshots
 
@@ -49,12 +53,20 @@ The command sends only public legislative text and structural headings to OpenAI
 
 1. Hybrid retrieval embeds the question, ranks local legislative units by cosine similarity, and ranks headings and text by BM25. Explicit references are prioritised, and the two ranked lists are merged by provision ID.
 2. The model sees only the ranked candidates and selects the directly relevant provisions. Expand **Retrieval candidates** to see everything it considered and why it ranked.
-3. Python retrieves the selected legislative text and assigns excerpt line numbers. Natural retrieval units include Act and Regulation sections, schedule clauses and individual dictionary entries.
-4. The model drafts claims using those numbered lines. Python copies the exact evidence text, rejects invalid spans and sends the draft to a separate evidence review. Unsupported claims are withheld.
+3. Python looks up the selected legislative text and enriches it with local forward references, in-scope definitions and relevant reverse references. It records the source and depth of each addition and flags missing or bounded dependencies. Natural units include Act and Regulation sections, schedule clauses and individual dictionary entries.
+4. The model drafts express rules and supported interpretations using numbered legislative lines. Python copies exact evidence, rejects invalid spans and sends the draft to a separate evidence review. Unsupported claims are withheld individually. An answer can be complete under reasonable disclosed assumptions.
 
-The usage panel reports the provider's token counts by call, including cached input and reasoning tokens. Reasoning tokens are included in billed output and are counted only once. Dollar figures are estimates using published [GPT-6.2 Sol rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol) and embedding rates. They are not invoice totals. The app does not send full-corpus selection requests. The original 250,973-token selection workflow is preserved at the local Git tag `phase-1a-full-context`.
+The usage panel reports the provider's token counts by call, including cached input and reasoning tokens. Reasoning tokens are included in billed output and are counted only once. Dollar figures are estimates, not invoice totals, using published [Standard rates for GPT-6.1 Terra, GPT-6.2 Sol and GPT-6 Luna](https://developers.openai.com/api/docs/pricing) and embedding rates. Other models report token usage without a cost estimate. For those models, the API checks the context limit and rejects oversized requests without truncating them. The app does not send full-corpus selection requests. The original 250,973-token selection workflow is preserved at Git revision `0fca7ba`.
 
 The app has only the two displayed consolidations. A material missing provision, fact or outside source may prevent a conclusion. Model review can miss errors even when citations and excerpts are exact.
+
+## Legislative context enrichment
+
+Ingestion generates `data/processed/references.json` from the two stored HTML snapshots. It includes forward and reverse reference indexes, scoped definition anchors and section membership for structural headings. Reprocessing the snapshots regenerates this index. It does not require new embeddings if the retrieval-unit text stays the same.
+
+Publisher links are preferred. Unlinked citations are parsed conservatively and ambiguity is shown in the dependency list. A subsection citation retrieves its whole section to preserve qualifications. Broad structural references add matching members within the configured budget, with the remainder flagged. Reverse links are filtered against the question and the source heading. Definitions match whole terms, prioritise the nearest declared scope, and use related dictionary entries and direct signposts. The matching rules are useful leads rather than a determination of legal applicability.
+
+`RENTAL_ENRICH_MAX_CLAUSE_DEPTH=2` controls the default maximum number of clause hops from an initial match. Definitions have their own count budget. Following a definition signpost into another clause consumes a clause hop. Other `RENTAL_ENRICH_*` settings in `.env.example` cap provision counts, reverse links, structural expansion and estimated added text size. Cycles do not re-add a provision. No outside legislation is fetched, and enrichment uses no additional model call.
 
 ## Test and evaluate
 
@@ -62,7 +74,7 @@ The app has only the two displayed consolidations. A material missing provision,
 uv run --no-project pytest -q
 ```
 
-The offline tests check snapshot reproduction, lookup, evidence spans, fail-closed review behavior and the question route with scripted model responses. [Evaluation cases](tests/cases.json) include expected citations and interpretation rubrics for human review.
+The offline tests check snapshot reproduction, lookup, evidence spans, fail-closed review behavior and the question route with scripted model responses. [Baseline cases](tests/cases.json) and [refinement cases](tests/cases_refinement.json) include expected citations and interpretation rubrics for human review. [EVALUATION.md](EVALUATION.md) summarises the measured results.
 
 With paid requests authorized and configured, run the synthetic cases from the project root.
 
@@ -70,6 +82,6 @@ With paid requests authorized and configured, run the synthetic cases from the p
 PYTHONPATH=. uv run --no-project python tests/evaluate_live.py --allow-paid
 ```
 
-Use `--topic 'Pet'` for one case. The JSON report includes candidates, selected provision IDs, expected provisions missing at each stage, claim evidence for the human rubric, API token usage by call, estimated cost and end-to-end time. Use `--baseline PATH` to compare against an existing full-context report supplied as a JSON array keyed by case topic. Differences in provisions and outcomes should be checked against the authoritative sources and the rubric. The current runner only makes requests with the configured retrieval method. Offline tests do not establish live retrieval or interpretation accuracy.
+Use `--topic 'Pet'` for one case. Add `--refinement` for eight additional cases and the Phase 1B.2 outcome expectations. Use `--report data/index/report-name.json` to save each completed case as the run progresses. The older fixture expectations and reports are preserved. Progress output includes UTC timestamps and the configured model ID. The JSON report records UTC timestamps for the run, each case and each API call, and records the model returned by OpenAI when available. It also includes candidates, initial selections, enriched provisions and their provenance, unresolved dependencies, expected provisions missing at each stage, claim evidence for the human rubric, API token usage by call, estimated cost and end-to-end time. Use `--baseline PATH` to compare against an earlier saved report supplied as a JSON array with a topic field per case. Differences in provisions and outcomes should be checked against the authoritative sources and the rubric. The current runner only makes requests with the configured retrieval method. Offline tests do not establish live retrieval or interpretation accuracy.
 
 See [PROJECT.md](PROJECT.md) for the project brief and [ROADMAP.md](ROADMAP.md) for phase status.

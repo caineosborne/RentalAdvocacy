@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import numpy as np
@@ -86,16 +87,53 @@ def test_keyword_mode_runs_without_index_or_embedding(tmp_path):
     assert all(item["semantic_rank"] is None for item in result.values())
 
 
-@pytest.mark.parametrize("input_tokens,expected", [(100_000, .164), (300_000, 1.108)])
-def test_usage_counts_cached_and_reasoning_tokens_once(input_tokens, expected):
-    response = SimpleNamespace(id="synthetic", usage=SimpleNamespace(
+@pytest.mark.parametrize("model,input_tokens,expected", [
+    ("gpt-6.2-sol", 100_000, .164),
+    ("gpt-6.2-sol", 300_000, 1.108),
+    ("gpt-6.1-terra", 100_000, .082),
+    ("gpt-6.1-terra", 300_000, .554),
+    ("gpt-6-luna", 100_000, .0084),
+    ("gpt-6-luna", 300_000, .0558),
+    ("another-structured-output-model", 100_000, None),
+])
+def test_usage_counts_cached_and_reasoning_tokens_once(model, input_tokens, expected):
+    response = SimpleNamespace(id="synthetic", model="resolved-model-id", usage=SimpleNamespace(
         input_tokens=input_tokens, output_tokens=4000,
         input_tokens_details=SimpleNamespace(cached_tokens=40_000),
         output_tokens_details=SimpleNamespace(reasoning_tokens=3000),
     ))
-    result = response_usage(response, "gpt-6.2-sol", "Selection", .314)
+    started_at = "2026-12-28T00:00:00.000+00:00"
+    result = response_usage(response, model, "Selection", .314, started_at)
+    assert result["model"] == model
+    assert result["response_model"] == "resolved-model-id"
+    assert result["started_at"] == started_at
+    assert datetime.fromisoformat(result["finished_at"]).utcoffset() == timedelta(0)
     assert result["input_tokens"] == input_tokens
     assert result["cached_input_tokens"] == 40_000
     assert result["output_tokens"] == 4000
     assert result["reasoning_tokens"] == 3000
-    assert result["estimated_usd"] == pytest.approx(expected)
+    if expected is None:
+        assert result["estimated_usd"] is None
+    else:
+        assert result["estimated_usd"] == pytest.approx(expected)
+
+
+def test_cleaning_query_cues_retrieve_methods_and_required_condition():
+    from app.retrieval import keyword_ranking
+
+    units = retrieval_units(load_corpus())
+    question = "I'm moving out. Do I need to pay the agent's cleaner if I clean the place myself?"
+    matches = keyword_ranking(question, units, RetrievalSettings())
+    assert {"act-2008-073:sec.171", "act-2008-073:sec.188"} <= matches.keys()
+
+
+def test_inspection_cues_preserve_both_regimes_for_conflicting_details():
+    from app.retrieval import keyword_ranking
+
+    units = retrieval_units(load_corpus())
+    question = (
+        "I live in rooming accommodation and got a written notice yesterday for a routine inspection today. "
+        "Is this enough notice?\nAccommodation type: general residential tenancy\nAgreement type: periodic agreement"
+    )
+    matches = keyword_ranking(question, units, RetrievalSettings())
+    assert {"act-2008-073:sec.193", "act-2008-073:sec.258"} <= matches.keys()

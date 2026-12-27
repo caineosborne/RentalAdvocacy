@@ -41,3 +41,33 @@ blockquote { white-space: pre-wrap; overflow-wrap: anywhere; margin-inline: .75r
 .retrieval-details li { margin-block: .45rem; }
 .usage-table { overflow-x: auto; }
 .usage-table th, .usage-table td { text-align: left; padding: .3rem .55rem; }
+
+.question-context { margin-block: .8rem; }
+.question-context summary span { font-weight: normal; }
+.context-fields {
+  display: grid;
+  gap: .35rem;
+  margin-block: .7rem;
+}
+.context-fields label:not(:first-child) { margin-top: .45rem; }
+.context-fields select, .context-fields input {
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: .35rem .45rem;
+  font: inherit;
+}
+.context-fields p, .context-hint { margin-block: .25rem; font-size: .92rem; }
+.plain-answer {
+  border-inline-start: .25rem solid #326457;
+  background: #eff5f2;
+  padding: .8rem 1.25rem;
+}
+.plain-answer h2 { margin: 0; }
+.answer-status { font-size: .9rem; font-weight: 650; }
+.retrieved-legislation > summary { padding-block: .2rem; }
+
+.inline-citation { display: inline; font-size: .85em; font-weight: 650; margin-inline-start: .25rem; }
+.legislative-provision { scroll-margin-top: 1rem; }
+.legislative-provision:target { outline: 2px solid #326457; }
+.provision-id { font-family: ui-monospace, monospace; font-size: .85rem; overflow-wrap: anywhere; }

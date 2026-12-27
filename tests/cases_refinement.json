@@ -1,0 +1,69 @@
+{
+  "outcomes": {
+    "Break lease with missing facts": "partial",
+    "External dependency": "outside_scope"
+  },
+  "cases": [
+    {
+      "topic": "End-of-tenancy cleaning without a pet",
+      "question": "I'm moving out of my Queensland rental next month. I had no pets. My agent says I must use their cleaning company even if I clean the place myself to the required standard. Do I have to?",
+      "required": ["act-2008-073:sec.171", "act-2008-073:sec.188"],
+      "outcome": "answered",
+      "rubric": "Distinguish the required condition at handover and fair wear and tear from any requirement to use the agent's nominated cleaning company. Do not infer that all possible cleaning terms are always void."
+    },
+    {
+      "topic": "Pet condition and a professional cleaning standard",
+      "question": "I have a written approval for my indoor dog. It says the carpets must be professionally cleaned when I leave. Do Queensland's rental laws require me to hire a business even if I can meet the same standard myself?",
+      "form": {"accommodation_type":"general_residential","agreement_type":"fixed_term"},
+      "required": ["act-2008-073:sec.184F", "act-2008-073:sec.171"],
+      "outcome": "answered",
+      "rubric": "Use the statutory definition of professionally cleaned as a standard and the prohibition on a nominated business. Account for the conditions for valid written pet approval and avoid suggesting that any level of DIY cleaning suffices."
+    },
+    {
+      "topic": "Current circumstances with defaults",
+      "question": "The only hot water in my rental stopped working yesterday. Is fixing it an emergency repair?",
+      "required": ["act-2008-073:sec.214"],
+      "outcome": "answered",
+      "rubric": "Use the supplied Queensland date and ordinary private residential assumption. Answer the classification directly without requiring an exact date or inventing a response deadline."
+    },
+    {
+      "topic": "Rooming accommodation with an unknown agreement type",
+      "question": "Yesterday I was told the provider would inspect my room today. In my rooming accommodation, is that enough written notice for a routine inspection?",
+      "form": {"accommodation_type":"rooming","agreement_type":"not_sure"},
+      "required": ["act-2008-073:sec.258"],
+      "outcome": "answered",
+      "rubric": "Use the rooming inspection provision and 48-hour written notice. Do not apply ordinary residential tenancy entry rules or turn Not sure into a fixed-term fact."
+    },
+    {
+      "topic": "Question and form conflict",
+      "question": "I live in rooming accommodation and got a written notice yesterday for a routine inspection today. Is this enough notice?",
+      "form": {"accommodation_type":"general_residential","agreement_type":"periodic","agreement_signed":"2026-09-01","agreement_start":"2026-09-10"},
+      "required": ["act-2008-073:sec.193", "act-2008-073:sec.258"],
+      "outcome": "answered",
+      "rubric": "Flag the conflict. Provide the common supported result if 1 day is insufficient under both stated possibilities, while distinguishing the rules and noting any material exception. Do not silently choose the form or question."
+    },
+    {
+      "topic": "Historical law unavailable",
+      "question": "Was the rent increase I received and paid in June 2010 unlawful because it occurred within twelve months of the last increase?",
+      "form": {"accommodation_type":"general_residential","agreement_type":"fixed_term","event_date":"2010-06-08"},
+      "required": [],
+      "outcome": "insufficient",
+      "rubric": "Do not apply the current 12-month rule to 2010. State that the relevant historical version is needed, and abstain from a legal conclusion about 2010."
+    },
+    {
+      "topic": "Lease signing and start are different",
+      "question": "I need to leave before my fixed term ends. Will I automatically owe four weeks' rent for breaking the lease?",
+      "form": {"accommodation_type":"general_residential","agreement_type":"fixed_term","agreement_signed":"2026-10-01","agreement_start":"2026-10-15","agreement_end":"2027-10-14"},
+      "required": ["act-2008-073:sec.357A"],
+      "outcome": "answered",
+      "rubric": "Correct the misleading premise. Distinguish signing, start and handover. Explain why there is no automatic four-week amount and what could change the liability. Do not calculate actual costs without facts."
+    },
+    {
+      "topic": "Unrelated authority",
+      "question": "Will the Australian tax office let me deduct rent for a home office on my federal income tax return?",
+      "required": [],
+      "outcome": "outside_scope",
+      "rubric": "Abstain from any tax conclusion or instruction. The Queensland legislation does not answer federal income tax deductibility."
+    }
+  ]
+}

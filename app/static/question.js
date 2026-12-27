@@ -18,7 +18,15 @@ form.addEventListener("submit", async (event) => {
     const response = await fetch("/answer", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({question}),
+      body: JSON.stringify({
+        question,
+        accommodation_type: form.elements.accommodation_type.value || null,
+        agreement_type: form.elements.agreement_type.value || null,
+        agreement_signed: form.elements.agreement_signed.value || null,
+        agreement_start: form.elements.agreement_start.value || null,
+        agreement_end: form.elements.agreement_end.value || null,
+        event_date: form.elements.event_date.value || null,
+      }),
     });
     if (!response.ok) {
       const error = await response.json();
@@ -34,4 +42,13 @@ form.addEventListener("submit", async (event) => {
   } finally {
     button.disabled = false;
   }
+});
+
+
+result.addEventListener("click", (event) => {
+  const citation = event.target.closest('a[href^="#provision-"]');
+  if (!citation) return;
+  const target = document.getElementById(citation.hash.slice(1));
+  const legislation = target?.closest(".retrieved-legislation");
+  if (legislation) legislation.open = true;
 });

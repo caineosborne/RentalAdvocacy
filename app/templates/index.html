@@ -11,17 +11,48 @@
   <main>
     <header>
       <h1>Queensland Rental Law Assistant</h1>
-      <p>Ask about Queensland rental legislation and check the provisions behind the answer.</p>
+      <p>For Queensland renters. Understand your rights, responsibilities and options using Queensland rental laws.</p>
     </header>
     <form id="question-form">
-      <label for="question">Your rental law question</label>
+      <label for="question">Question</label>
       <textarea id="question" name="question" rows="5" maxlength="4000" required
         aria-describedby="privacy"></textarea>
+      <details class="question-context">
+        <summary>Additional tenancy details <span>(optional)</span></summary>
+        <div class="context-fields">
+          <label for="accommodation-type">What type of accommodation do you rent?</label>
+          <select id="accommodation-type" name="accommodation_type">
+            <option value="">Use the details in my question</option>
+            <option value="general_residential">General residential tenancy</option>
+            <option value="rooming">Rooming accommodation</option>
+            <option value="moveable_dwelling">Moveable dwelling tenancy</option>
+            <option value="not_sure">Not sure</option>
+          </select>
+          <label for="agreement-type">Is your agreement fixed-term or periodic?</label>
+          <select id="agreement-type" name="agreement_type">
+            <option value="">Use the details in my question</option>
+            <option value="fixed_term">Fixed-term</option>
+            <option value="periodic">Periodic (no set end date)</option>
+            <option value="not_sure">Not sure</option>
+          </select>
+          <label for="agreement-signed">When did you sign the agreement?</label>
+          <input id="agreement-signed" name="agreement_signed" type="date">
+          <label for="agreement-start">When did the agreement start?</label>
+          <input id="agreement-start" name="agreement_start" type="date">
+          <label for="agreement-end">When does the agreement end?</label>
+          <input id="agreement-end" name="agreement_end" type="date">
+          <label for="event-date">When did the issue happen or when will it happen?</label>
+          <input id="event-date" name="event_date" type="date" aria-describedby="event-hint">
+          <p id="event-hint">For example, the day you received a notice. You can also describe the timing in your question.</p>
+        </div>
+        <p class="context-hint">You can leave these fields blank if you’ve already explained your situation. Without other details, we use an ordinary private fixed-term tenancy and a current situation as working assumptions.</p>
+      </details>
       <p id="privacy">Leave out names, addresses and other identifying details. Questions are sent to OpenAI when model access is enabled.</p>
       <button type="submit">Check legislation</button>
     </form>
     <p id="status" role="status"></p>
     <div id="result"></div>
+    <footer class="scope">This tool provides general legal information from two Queensland rental instruments. It does not provide legal advice.</footer>
   </main>
 </body>
 </html>

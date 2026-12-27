@@ -2,6 +2,7 @@
 
 import json
 import os
+from datetime import UTC, datetime
 from functools import lru_cache
 from time import perf_counter
 
@@ -9,7 +10,13 @@ import tiktoken
 from dotenv import load_dotenv
 from openai import OpenAI
 
-DEFAULT_MODEL = "gpt-6.2-sol"
+DEFAULT_MODEL = "gpt-6.1-terra"
+# Standard USD per million tokens: input, cached input, output, 30m write, 12h write.
+STANDARD_RATES = {
+    "gpt-6-luna": ((.10, .01, .50, .125, .25), (.20, .02, .75, .25, .50)),
+    "gpt-6.1-terra": ((1.0, .05, 5.0, 1.25, 2.50), (2.0, .10, 7.50, 2.50, 5.0)),
+    "gpt-6.2-sol": ((2.0, .10, 10.0, 2.50, 5.0), (4.0, .20, 15.0, 5.0, 10.0)),
+}
 CONTEXT_WINDOW = 1_050_000
 MAX_INPUT_TOKENS = 922_000
 OUTPUT_BUDGET = 8_192
@@ -37,10 +44,20 @@ def configured_client():
     return OpenAI(timeout=120, max_retries=0)
 
 
-def response_usage(response, model, stage, elapsed):
+def utc_timestamp():
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
+
+
+def configured_model_id():
+    return os.getenv("OPENAI_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+
+
+def response_usage(response, model, stage, elapsed, started_at=None):
     usage = getattr(response, "usage", None)
     event = {
         "stage": stage, "model": model, "response_id": getattr(response, "id", None),
+        "response_model": getattr(response, "model", None),
+        "started_at": started_at, "finished_at": utc_timestamp(),
         "seconds": round(elapsed, 3), "estimated_usd": None,
         "service_tier": getattr(response, "service_tier", None),
     }
@@ -49,21 +66,21 @@ def response_usage(response, model, stage, elapsed):
     details = usage.input_tokens_details
     cached = getattr(details, "cached_tokens", 0) or 0
     reasoning = getattr(usage.output_tokens_details, "reasoning_tokens", 0) or 0
-    # Standard US dollar list rates per million tokens for GPT-6.2 Sol.
-    long_context = usage.input_tokens > 272_000
-    input_rate, cached_rate, output_rate = (4.0, .20, 15.0) if long_context else (2.0, .10, 10.0)
     writes = getattr(details, "cache_write_tokens_details", None)
     half_hour = getattr(writes, "ttl_30m_tokens", 0) or 0
     twelve_hour = getattr(writes, "ttl_12h_tokens", 0) or 0
     uncached = usage.input_tokens - cached - half_hour - twelve_hour
-    cost = (uncached * input_rate + cached * cached_rate + usage.output_tokens * output_rate
-            + half_hour * (5 if long_context else 2.5)
-            + twelve_hour * (10 if long_context else 5)) / 1_000_000
+    cost = None
+    if model in STANDARD_RATES:
+        short_rates, long_rates = STANDARD_RATES[model]
+        rates = long_rates if usage.input_tokens > 272_000 else short_rates
+        counts = (uncached, cached, usage.output_tokens, half_hour, twelve_hour)
+        cost = round(sum(count * rate for count, rate in zip(counts, rates, strict=True)) / 1_000_000, 9)
     return {
         **event, "input_tokens": usage.input_tokens, "uncached_input_tokens": uncached,
         "cached_input_tokens": cached, "output_tokens": usage.output_tokens,
         "reasoning_tokens": reasoning, "cache_write_30m_tokens": half_hour,
-        "cache_write_12h_tokens": twelve_hour, "estimated_usd": round(cost, 9),
+        "cache_write_12h_tokens": twelve_hour, "estimated_usd": cost,
     }
 
 
@@ -71,6 +88,7 @@ def configured_embeddings(model, dimensions, measurements=None):
     client = configured_client()
 
     def embed(texts):
+        started_at = utc_timestamp()
         start = perf_counter()
         response = client.embeddings.create(
             model=model, dimensions=dimensions, input=texts, encoding_format="float",
@@ -79,6 +97,8 @@ def configured_embeddings(model, dimensions, measurements=None):
             tokens = response.usage.prompt_tokens
             measurements.append({
                 "stage": "Embedding", "model": model, "input_tokens": tokens,
+                "response_model": getattr(response, "model", None),
+                "started_at": started_at, "finished_at": utc_timestamp(),
                 "cached_input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0,
                 "seconds": round(perf_counter() - start, 3),
                 "estimated_usd": round(tokens * .02 / 1_000_000, 9),
@@ -93,14 +113,17 @@ def configured_embeddings(model, dimensions, measurements=None):
 
 def configured_model(measurements=None):
     client = configured_client()
-    model = os.getenv("OPENAI_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
-    if model != DEFAULT_MODEL:
-        raise ModelUnavailable("Set OPENAI_MODEL=gpt-6.2-sol. This app has verified context limits for that model.")
+    model = configured_model_id()
+    known_model = model in STANDARD_RATES
 
     def ask_model(schema, instructions, content):
-        estimated_input = input_tokens(schema, instructions, content) + REQUEST_OVERHEAD
-        if estimated_input > MAX_INPUT_TOKENS or estimated_input + OUTPUT_BUDGET > CONTEXT_WINDOW:
-            raise ModelUnavailable("The legislation and question exceed the configured model context budget.")
+        options = {}
+        if known_model:
+            estimated_input = input_tokens(schema, instructions, content) + REQUEST_OVERHEAD
+            if estimated_input > MAX_INPUT_TOKENS or estimated_input + OUTPUT_BUDGET > CONTEXT_WINDOW:
+                raise ModelUnavailable("The legislation and question exceed the configured model context budget.")
+            options["reasoning"] = {"effort": "low"}
+        started_at = utc_timestamp()
         start = perf_counter()
         response = client.responses.parse(
             model=model,
@@ -108,13 +131,15 @@ def configured_model(measurements=None):
             input=content,
             text_format=schema,
             max_output_tokens=OUTPUT_BUDGET,
-            reasoning={"effort": "low"},
             service_tier="default",
             truncation="disabled",
             store=False,
+            **options,
         )
         if measurements is not None:
-            measurements.append(response_usage(response, model, schema.__name__, perf_counter() - start))
+            measurements.append(response_usage(
+                response, model, schema.__name__, perf_counter() - start, started_at,
+            ))
         if response.status != "completed" or response.output_parsed is None:
             raise ModelUnavailable("The model returned no complete, structured result.")
         return response.output_parsed

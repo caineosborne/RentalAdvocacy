@@ -175,7 +175,17 @@ def words(text):
 
 def keyword_ranking(question, units, settings):
     """BM25 over full text, with the title weighted twice."""
-    query = set(words(question)) - {"a", "an", "the", "is", "it", "i", "of", "to", "for", "my", "can", "in"}
+    search_text = question.casefold()
+    if re.search(r"\b(?:clean(?:ing|ers?|ed)?|carpets?)\b", search_text) and re.search(
+        r"\b(?:end|leav\w*|mov\w* out|handover|vacat\w*|bond|nominated|company|professional\w*)\b",
+        search_text,
+    ):
+        search_text += " fair wear and tear same condition start of tenancy supply of goods and services nominated supplier"
+    if re.search(r"\binspect(?:ion|ions|ing)?\b", search_text) and re.search(
+        r"\b(?:notice|entry|enter|routine|permission|consent)\b", search_text,
+    ):
+        search_text += " grounds for entry notice of entry entry notice inspect premises reasonable time approved form"
+    query = set(words(search_text)) - {"a", "an", "the", "is", "it", "i", "of", "to", "for", "my", "can", "in"}
     documents = {
         key: Counter(words(record["text"] + " " + (record["heading"] + " ") * 2))
         for key, record in units.items()
@@ -194,7 +204,8 @@ def keyword_ranking(question, units, settings):
                     for term in sorted(query.intersection(doc)))
         if score > settings.keyword_min:
             scores[key] = score
-    return sorted(scores, key=lambda key: (-scores[key], key))[:settings.keyword_count]
+    ranked = sorted(scores, key=lambda key: (-scores[key], key))[:settings.keyword_count]
+    return {key: scores[key] for key in ranked}
 
 
 def explicit_references(question, units):
@@ -214,6 +225,7 @@ def explicit_references(question, units):
 
 def hybrid_search(question, units, embed, settings, path=INDEX):
     semantic = []
+    similarity = {}
     if settings.method == "hybrid":
         hashes, vectors = load_vectors(embedding_inputs(units), path)
         query = normalize(embed([question]), 1)[0]
@@ -237,6 +249,8 @@ def hybrid_search(question, units, embed, settings, path=INDEX):
         key: {
             **units[key], "semantic_rank": semantic_ranks.get(key),
             "keyword_rank": keyword_ranks.get(key), "explicit_match": key in explicit,
+            "semantic_score": float(similarity[key]) if key in semantic_ranks else None,
+            "keyword_score": keyword.get(key),
         }
         for key in ranked
     }

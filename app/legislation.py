@@ -69,9 +69,24 @@ def parse_instrument(html, instrument, retrieved_on):
             "id": f"{instrument}:{anchor}", "kind": kind, "label": label,
             "heading": heading, "hierarchy": parent_path, "url": source_url + "#" + anchor,
             "lines": lines, "line_depths": line_depths, "definitions": [],
-            "references": [], "images": [], "tables": [],
+            "references": [], "reference_links": [], "anchors": {},
+            "scope": list(heading_path) if kind != "heading" else [
+                key for key in heading_path if anchor.startswith(key + "-")
+            ],
+            "images": [], "tables": [],
         }
         records[anchor] = current
+
+    def record_link(node, line):
+        href = node["href"]
+        next_text = node.next_sibling if isinstance(node.next_sibling, NavigableString) else ""
+        suffix = re.match(r"(?:\([0-9A-Za-z]+\))+", next_text)
+        current["references"].append(href)
+        current["reference_links"].append({
+            "url": urljoin(source_url, href),
+            "label": " ".join(node.get_text().split()) + (suffix.group() if suffix else ""),
+            "line": line,
+        })
 
     def walk(node):
         nonlocal depth
@@ -94,9 +109,8 @@ def parse_instrument(html, instrument, retrieved_on):
                     if not anchor.startswith(key + "-"):
                         del heading_path[key]
                 heading_path[anchor] = f"{label} {heading}"
-            current["references"].extend(
-                link["href"] for link in node.select("a[href]")
-            )
+            for link in node.select("a[href]"):
+                record_link(link, None)
             return
         if node.name == "img" and current is not None:
             finish_line()
@@ -107,6 +121,8 @@ def parse_instrument(html, instrument, retrieved_on):
             })
         if node.name == "a" and current is not None:
             anchor = node.get("name", "")
+            if anchor:
+                current["anchors"][anchor] = len(lines) + 1
             if re.search(r"(?:^|-)def\.", anchor):
                 current["definitions"].append({
                     "anchor": anchor,
@@ -114,7 +130,7 @@ def parse_instrument(html, instrument, retrieved_on):
                     "line": len(lines) + 1,
                 })
             if node.get("href"):
-                current["references"].append(node["href"])
+                record_link(node, len(lines) + 1)
         block = node.name in BLOCK_TAGS
         if block:
             finish_line()
@@ -161,7 +177,7 @@ def parse_instrument(html, instrument, retrieved_on):
     }
 
 
-def load_corpus(data=DATA):
+def load_corpus(data=DATA, *, include_empty=False):
     """Check snapshot integrity before making its lookup data available."""
     corpus = {}
     for instrument in INSTRUMENTS:
@@ -171,7 +187,7 @@ def load_corpus(data=DATA):
             raise ValueError(f"Source snapshot changed for {instrument}; reprocess it first")
         metadata = {key: value for key, value in stored.items() if key != "records"}
         for record in stored["records"].values():
-            if record["text"]:
+            if record["text"] or include_empty:
                 corpus[record["id"]] = {**record, "instrument": metadata}
     return corpus
 
@@ -208,6 +224,12 @@ def main():
         processed.parent.mkdir(parents=True, exist_ok=True)
         processed.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"{document['title']} ({document['version']}): {len(document['records'])} records")
+
+    from app.references import build_reference_index, write_reference_index
+
+    reference_index = build_reference_index(load_corpus(include_empty=True))
+    write_reference_index(reference_index, DATA / "processed" / "references.json")
+    print(f"Reference index: {len(reference_index['forward'])} sources with references")
 
     import tiktoken
 

@@ -3,15 +3,9 @@
 
 ## 1. Project Objective
 
-Build and deploy an AI-powered Queensland rental legislation assistant that allows users to ask questions about their rental situation and receive transparent, evidence-based answers grounded in legislation.
+Build a Queensland rental legislation research assistant for residential tenants. It helps people understand their rights, obligations and practical options in plain Australian English, while keeping the reasoning and legislative evidence visible.
 
-The application is intended to make legislation accessible and understandable to ordinary people.
-
-The primary objective is not to generate plausible answers, but to provide accurate, traceable and independently verifiable legislative interpretations.
-
-The application should be suitable for both tenants and landlords.
-
-The initial target is to build and deploy Phase 1 during the summer break, with approximately 15–25 hours of development time available.
+The current implementation is a single-question local prototype through Phase 1B.2. It uses two official legislative snapshots and does not resolve questions that require outside sources or unavailable historical versions. [ROADMAP.md](ROADMAP.md) records current status and [EVALUATION.md](EVALUATION.md) records the measured benchmark results.
 
 ## 2. Fundamental Design Principles
 
@@ -116,7 +110,7 @@ Start with the simplest viable solution and evaluate its performance.
 
 ## 3. User Experience
 
-Rather than a traditional question-and-answer chatbot, the application should provide a structured response that makes the legislative basis visible before presenting the answer.
+Show the validated answer and practical options first, with inline citations. Follow with interpretation, assumptions and full legislative provisions. Keep retrieval candidates and operational details collapsed by default.
 
 ### 3.1 Relevant Legislation
 
@@ -127,7 +121,7 @@ For each provision, provide:
 - Legislative instrument.
 - Section and subsection number.
 - Section heading.
-- Relevant legislative extract.
+- Full retrieved provision with numbered lines and retrieval provenance.
 - Link to the authoritative source.
 - Legislative version or effective date.
 
@@ -166,7 +160,7 @@ Distinguish between:
 
 Non-legislative practical suggestions should either be excluded or clearly identified as such, without implying that they have statutory authority.
 
-### 3.5 Limitations and Follow-up Questions
+### 3.5 Limitations and Missing Information
 
 Identify:
 
@@ -176,7 +170,7 @@ Identify:
 - Interpretive uncertainty.
 - Questions that cannot reliably be answered within the current corpus.
 
-Ask follow-up questions where additional information could materially improve the answer.
+List missing facts that could materially change the answer. The current app accepts optional tenancy details on the initial form. Conversational follow-up belongs to Phase 1C.
 
 ## 4. Legislative Corpus
 
@@ -223,27 +217,7 @@ Functionality:
 - Identify insufficient legislative coverage.
 - Prevent unsupported legal conclusions from reaching the user.
 
-**Architecture investigation**
-
-Before committing to RAG, investigate whether the entire legislative corpus can be supplied to a long-context LLM.
-
-Compare:
-
-- Full legislative context.
-- Section-level semantic retrieval.
-- Hybrid retrieval using semantic search and structured legislative relationships.
-
-Assess:
-
-- Accuracy.
-- Completeness.
-- Traceability.
-- Token consumption.
-- Latency.
-- Cost.
-- Implementation complexity.
-
-Do not assume a vector database is necessary.
+The original full-context prototype established a working baseline. The live app now uses local semantic similarity and BM25 ranking to narrow the selection prompt. The model selects from those candidates. Keyword-only retrieval is available for comparison. The full-context prototype remains available at Git revision `0fca7ba` and does not run as part of the live app.
 
 #### Phase 1B — Legislative Context Enrichment
 
@@ -255,7 +229,6 @@ Support:
 - Reverse statutory references.
 - Legislative definitions.
 - Exceptions and exclusions.
-- Related provisions without explicit references.
 - References between the Act and Regulation.
 
 Illustrative example:
@@ -294,6 +267,16 @@ Use recursive retrieval with:
 - Visibility of retrieval limits being reached.
 
 Detect references to external legislation, but do not retrieve them during Phase 1.
+
+#### Phase 1B.2 — Tenant experience and interpretation
+
+The single-question assistant addresses Queensland tenants in plain Australian English. It gives the validated answer and practical options first, followed by interpretation, full legislative evidence and collapsed retrieval diagnostics. Inline citations link to the provision and identify a supporting subsection where the stored lines make that clear.
+
+Optional tenancy details separate accommodation type, agreement type, signing, commencement, end and event dates. The current date in Queensland anchors relative dates. Explicit facts override defaults. A selection of “Not sure” remains uncertain. The assistant flags conflicting facts and uses an ordinary private fixed-term residential tenancy and a current or prospective situation only as working assumptions where appropriate.
+
+The interpretation and review stages distinguish express legislative rules from reasonable interpretations supported by the cited provisions. Review checks each claim independently and preserves supported portions. Generic caveats or undisputed defaults do not make an otherwise supported answer partial. A question is outside scope if it materially requires unavailable outside authority. An insufficient outcome is reserved for cases with no meaningful supported answer.
+
+The seven original Terra cases and eight refinement fixtures have been evaluated. [EVALUATION.md](EVALUATION.md) records coverage, outcome differences, targeted retests, estimated cost and latency. The fixtures and model review do not establish legal correctness. Review this single-question experience before proceeding to Phase 1C.
 
 #### Phase 1C — Conversational Follow-up
 
@@ -386,112 +369,25 @@ Published decisions are not necessarily a complete representation of all tenancy
 
 Phases 2 and 3 are independent development streams. Phase 2B does not need to be completed before Phase 3A.
 
-## 6. Proposed Application Architecture
-
-### 6.1 Linear Workflow
-
-The application should follow a clearly identifiable sequential workflow.
+## 6. Application Architecture
 
 ```text
-User Interface
-    ↓
-Workflow Manager
-    ↓
-Question and Context Processing
-    ↓
-Legislative Retrieval
-    ↓
-Context Enrichment
-    ↓
-Legislative Sufficiency Assessment
-    ↓
-Interpretation
-    ↓
-Claim-Level Evidence Mapping
-    ↓
-Citation and Response Validation
-    ↓
-Structured User Response
+Question, optional tenancy details and Queensland date
+    → Hybrid candidate ranking
+    → Model selection of provision identifiers
+    → Local provision lookup and bounded context enrichment
+    → Model interpretation with claim-level line spans
+    → Deterministic citation checks and separate model evidence review
+    → Answer, interpretation, full provisions and diagnostics
 ```
 
-Each stage should:
+- `app/tenancy.py` separates supplied details, unknowns and factual defaults.
+- `app/legislation.py` parses the official HTML and writes versioned JSON. `app/references.py` builds the local legislation indexes during ingestion.
+- `app/retrieval.py` ranks candidates using the local embedding index and BM25. `app/enrichment.py` follows explicit links and selects scoped definitions and relevant reverse references within configured limits.
+- `app/workflow.py` handles selection, interpretation and claim validation. `app/model.py` handles model configuration, API calls and usage estimates.
+- `app/main.py` connects these stages to the Jinja interface. The page receives only the approved answer rows and the retrieved source material.
 
-- Have a clearly defined purpose.
-- Accept explicit inputs.
-- Return explicit outputs.
-- Be independently testable.
-- Be understandable without reviewing the entire codebase.
-
-Where loops are required, such as recursive legislative retrieval, encapsulate them within the relevant processing stage.
-
-The overall workflow should remain linear and easy to follow.
-
-### 6.2 Illustrative Workflow Manager
-
-The following is an illustrative design pattern, not a prescribed implementation.
-
-```python
-def answer_question(question, conversation_state):
-
-    question_context = process_question(
-        question,
-        conversation_state
-    )
-
-    legislation = retrieve_legislation(
-        question_context
-    )
-
-    enriched_legislation = enrich_context(
-        legislation
-    )
-
-    sufficiency = assess_sufficiency(
-        question_context,
-        enriched_legislation
-    )
-
-    interpretation = interpret_legislation(
-        question_context,
-        enriched_legislation,
-        sufficiency
-    )
-
-    supported_claims = map_claims_to_sources(
-        interpretation,
-        enriched_legislation
-    )
-
-    validated_response = validate_response(
-        supported_claims,
-        enriched_legislation
-    )
-
-    return format_response(validated_response)
-```
-
-The developer should be able to read the workflow manager and understand the entire application at a high level.
-
-Avoid allowing the LLM to control the overall workflow where a predictable, explicitly defined sequence is sufficient.
-
-### 6.3 Technical Traceability
-
-In addition to legislative traceability, the application should provide visibility over its own execution.
-
-For each request, retain an appropriate diagnostic record of:
-
-- Processing stages executed.
-- Legislative provisions initially retrieved.
-- Additional provisions retrieved through enrichment.
-- Reasons for retrieving additional provisions.
-- Unresolved references.
-- LLM calls and model versions.
-- Validation outcomes.
-- Unsupported claims identified.
-- Processing errors.
-- Token usage and execution time.
-
-Diagnostic logging must avoid unnecessarily retaining sensitive personal information.
+The interface shows retrieval provenance, unresolved dependencies and the API token counts and estimated cost for each call. Synthetic evaluation reports also record stage outcomes and timing, and are saved locally when requested. Avoid storing users' questions or personal details in diagnostics.
 
 ## 7. Legislative Data Structure
 
@@ -589,7 +485,7 @@ An additional semantic validation stage should assess:
 - Whether assumptions have been presented as facts.
 - Whether the response goes beyond the available evidence.
 
-This stage may require an additional LLM call.
+The live app uses a separate model call for evidence review.
 
 Semantic validation reduces risk but does not guarantee legal correctness.
 
@@ -597,12 +493,11 @@ Semantic validation reduces risk but does not guarantee legal correctness.
 
 Where a claim fails validation:
 
-- Attempt to retrieve additional supporting legislation where appropriate.
-- Revise or remove the unsupported claim.
-- Explicitly acknowledge uncertainty where the issue cannot be resolved.
-- Do not present the original unsupported conclusion to the user.
+- Remove the unsupported claim.
+- Preserve supported portions of the answer.
+- Explicitly acknowledge uncertainty when material information or authority is missing.
 
-The system should fail safely rather than generate a plausible answer.
+The app does not restart retrieval after evidence review.
 
 ## 9. Lessons from the Award Checker
 
@@ -713,45 +608,17 @@ Position the application as a **Queensland rental legislation research assistant
 
 A disclaimer alone is not sufficient to address legal liability.
 
-## 12. Initial Development Plan
+## 12. Current Development Plan
 
-| Task | Estimated effort |
-|---|---:|
-| Assess corpus and build full-context prototype | 2 hours |
-| Structured legislative ingestion | 3 hours |
-| Retrieval and interpretation pipeline | 3 hours |
-| Claim-level traceability and validation | 4 hours |
-| Internal reference enrichment | 4 hours |
-| Conversational follow-up | 3 hours |
-| Frontend and deployment | 3 hours |
-| Evaluation and refinement | 5 hours |
-| **Total** | **27 hours** |
+The local prototype through Phase 1B.2 is implemented. It covers legislative ingestion, hybrid ranking, bounded enrichment, claim-level evidence review and the tenant-facing answer flow. The evaluation suite documents both observed improvements and remaining limitations.
 
-These estimates are provisional and may change following investigation of the legislative corpus.
+## 13. Next Review
 
-Prioritise a working, traceable end-to-end Phase 1A prototype before introducing additional architectural complexity.
+1. Review single-question answers with Queensland tenants and people with relevant legal expertise.
+2. Check that substantive conclusions, exceptions and transitions are accurately supported, including edge cases that the synthetic fixtures do not cover.
+3. Review retrieval omissions, costs, latency and accessibility before deciding whether to start Phase 1C or prepare a deployment.
 
-If development time is constrained, reduce functionality rather than compromise traceability or validation.
-
-## 13. Immediate Next Steps for Codex
-
-Do not implement the entire roadmap at once.
-
-Initially:
-
-1. Review the existing Award Checker architecture, if available.
-2. Identify components and architectural patterns worth reusing.
-3. Investigate authoritative legislative source formats.
-4. Assess legislative structure, token count and cross-reference complexity.
-5. Recommend the simplest viable Phase 1 architecture.
-6. Propose a repository structure and technology stack.
-7. Define a readable, linear workflow.
-8. Design the claim-level evidence and validation mechanism.
-9. Define independently testable processing stages.
-10. Establish Phase 1A acceptance criteria.
-11. Produce an incremental implementation plan.
-
-Discuss the proposed architecture before proceeding with implementation.
+Phase 1C, wider legislation, case law and public deployment remain future work.
 
 ## 14. Overriding Project Philosophy
 
@@ -769,6 +636,6 @@ If either answer is no, the application requires further refinement.
 
 Prioritise traceability over comprehensiveness, readability over efficiency, and verified information over plausible content.
 
-## 15. Phase 0 Technology Decisions
+## 15. Technology Choices
 
-Use Python and FastAPI in a single application serving Jinja2, HTML, CSS and vanilla JavaScript. Use the OpenAI Python SDK for future LLM integration and local structured JSON for initial legislative storage. Use Python 3.15, uv, `.venv`, `.env`, `requirements.txt`, Git and pytest. Render is the intended initial hosting platform. Phase 0 does not implement ingestion, retrieval, interpretation or conversation.
+The local app uses Python 3.15, FastAPI, Jinja, HTML, CSS and vanilla JavaScript. It uses the OpenAI Python SDK with GPT-6.1 Terra as the default model, `text-embedding-3-small` for embeddings, NumPy for local similarity search, JSON for processed legislation and pytest for regression tests. Dependencies are installed with uv. Render remains a possible hosting target after release requirements are met.

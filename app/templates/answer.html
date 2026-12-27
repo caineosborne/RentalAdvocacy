@@ -1,34 +1,113 @@
-{% macro rows_of(kind, heading) %}
-  {% set rows = result.rows | selectattr('kind', 'equalto', kind) | list %}
+{% macro citations(row) %}
+  {% for evidence in row.evidence %}
+    <a class="inline-citation" href="#provision-{{ evidence.provision_id }}"
+       title="Evidence lines {{ evidence.first_line }}–{{ evidence.last_line }}">{{ evidence.citation_label }}</a>
+  {% endfor %}
+{% endmacro %}
+
+{% macro rows_of(kind, heading, skip_statement=none) %}
+  {% set rows = result.rows | selectattr('kind', 'equalto', kind) | rejectattr('statement', 'equalto', skip_statement) | list %}
   {% if rows %}
-    <h3>{{ heading }}</h3>
+    {% if heading %}<h3>{{ heading }}</h3>{% endif %}
     <ul class="claims">
       {% for row in rows %}
-      <li>
-        {{ row.statement }}
-        {% for evidence in row.evidence %}
-          <details class="evidence">
-            <summary>{{ evidence.label }} · {{ 'line' if evidence.first_line == evidence.last_line else 'lines' }}
-              {{ evidence.first_line }}{% if evidence.first_line != evidence.last_line %}–{{ evidence.last_line }}{% endif %}</summary>
-            <blockquote>{{ evidence.text }}</blockquote>
-            <a href="{{ evidence.url }}">Official provision</a>
-          </details>
-        {% endfor %}
+      <li>{{ row.statement }} {{ citations(row) }}
+        {% if kind == 'interpretation' and row.basis == 'supported_interpretation' %}
+          <span class="interpretation-basis">Interpretation of the cited provisions</span>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>
   {% endif %}
 {% endmacro %}
+
+{% set lead_limitation = (result.rows | selectattr('kind', 'equalto', 'limitation') | first | default(none)) if result.outcome != 'answered' else none %}
+{% set answers = result.rows | selectattr('kind', 'equalto', 'answer') | list %}
+<section class="plain-answer" aria-labelledby="plain-answer-title">
+  <h2 id="plain-answer-title">Answer</h2>
+  {% if result.outcome == 'outside_scope' %}
+    <p>This question needs legal sources beyond the Queensland rental laws this tool covers.</p>
+  {% elif result.outcome == 'insufficient' %}
+    <p>I couldn’t determine an answer from the available legislation and facts.</p>
+  {% else %}
+    {% if result.outcome == 'partial' %}
+      <p class="answer-status">Partial answer</p>
+    {% endif %}
+    {% for row in answers %}
+      <p>{{ row.statement }} {{ citations(row) }}</p>
+    {% else %}
+      {{ rows_of('interpretation', none) }}
+    {% endfor %}
+  {% endif %}
+  {{ rows_of('guidance', 'What you can do') }}
+  {{ rows_of('condition', 'When the answer may differ') }}
+  {% if lead_limitation %}<p>{{ lead_limitation.statement }}</p>{% endif %}
+</section>
+
+<section aria-labelledby="interpretation-title">
+  <h2 id="interpretation-title">Interpretation and assumptions</h2>
+  {{ rows_of('fact', 'Facts from your question') }}
+  {{ rows_of('form_fact', 'Details you entered') }}
+  {{ rows_of('default_assumption', 'Default assumptions used') }}
+  {{ rows_of('assumption', 'Other assumptions') }}
+  {{ rows_of('conflict', 'Details that conflict') }}
+  {% if result.form_conflicts %}
+    <ul class="claims">
+      {% for conflict in result.form_conflicts %}<li>{{ conflict }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+  {% if answers or result.outcome != 'partial' %}{{ rows_of('interpretation', 'How the legislation applies') }}{% endif %}
+  {{ rows_of('missing', 'Details that could change the answer') }}
+  {{ rows_of('limitation', 'Limitations and uncertainty', lead_limitation.statement if lead_limitation else none) }}
+  {% if not (result.rows | selectattr('kind', 'in', ['fact', 'form_fact', 'default_assumption', 'assumption', 'conflict', 'interpretation', 'missing', 'limitation']) | list) %}
+    <p>No further interpretation was verified for display.</p>
+  {% endif %}
+</section>
+
+<details open class="retrieval-details retrieved-legislation">
+  <summary>Retrieved legislation ({{ result.sections | length }})</summary>
+  {% for provision in result.sections %}
+    <article id="provision-{{ provision.id }}" class="legislative-provision">
+      <p class="instrument">{{ provision.instrument.title }}</p>
+      <h3>{{ provision.label }} {{ provision.heading }}</h3>
+      {% if provision.hierarchy %}<p>{{ provision.hierarchy | join(' / ') }}</p>{% endif %}
+      <p class="provision-id">{{ provision.id }}</p>
+      {% if provision.provenance %}
+        <p><strong>{{ provision.provenance.label }}</strong>
+          · Depth {{ provision.provenance.depth }} ({{ provision.provenance.clause_depth }} clause hops)
+          {% if provision.provenance.parent %} · From <a href="#provision-{{ provision.provenance.parent }}">{{ provision.provenance.parent }}</a>{% endif %}
+        </p>
+      {% endif %}
+      <p>{{ provision.reason }}</p>
+      <p><a href="{{ provision.url }}">Official text</a> · Version {{ provision.instrument.version }}
+        · Retrieved {{ provision.instrument.retrieved_on }}</p>
+        <ol class="source-lines">
+        {% for line in provision.lines %}
+          <li style="--depth: {{ provision.line_depths[loop.index0] }}">{{ line }}</li>
+        {% endfor %}
+        </ol>
+        {% for image in provision.images %}
+          <p><a href="{{ image.url }}">{{ image.label }}</a> in the original, after line {{ image.after_line }}.</p>
+        {% endfor %}
+    </article>
+  {% else %}
+    <p>No relevant provision was retrieved.</p>
+  {% endfor %}
+</details>
+
 <details class="retrieval-details">
   <summary>Retrieval candidates ({{ result.candidates | length }})</summary>
   <p>Ranked candidates supplied to the model for relevance assessment.</p>
+  {% set enriched_ids = result.sections | map(attribute='id') | list %}
   <ol>
   {% for candidate in result.candidates %}
     <li>
       <a href="{{ candidate.url }}">{{ candidate.label }} {{ candidate.heading }}</a>
       · {{ candidate.instrument.title }} · Version {{ candidate.instrument.version }}
-      {% if candidate.semantic_rank %} · semantic rank {{ candidate.semantic_rank }}{% endif %}
-      {% if candidate.keyword_rank %} · keyword rank {{ candidate.keyword_rank }}{% endif %}
+      · combined rank {{ loop.index }}
+      {% if candidate.id in (result.initial_ids | default([])) %} · selected{% elif candidate.id in enriched_ids %} · added during enrichment{% else %} · not selected{% endif %}
+      {% if candidate.semantic_rank %} · semantic rank {{ candidate.semantic_rank }}{% if candidate.semantic_score is not none %} ({{ '%.3f'|format(candidate.semantic_score) }}){% endif %}{% endif %}
+      {% if candidate.keyword_rank %} · keyword rank {{ candidate.keyword_rank }}{% if candidate.keyword_score is not none %} ({{ '%.3f'|format(candidate.keyword_score) }}){% endif %}{% endif %}
       {% if candidate.explicit_match %} · explicit reference{% endif %}
       <details>
         <summary>Candidate text</summary>
@@ -39,58 +118,34 @@
     <li>No candidates met the configured thresholds.</li>
   {% endfor %}
   </ol>
-</details>
-<section>
-  <h2>Retrieved legislation</h2>
-  {% for provision in result.sections %}
-    <article>
-      <p class="instrument">{{ provision.instrument.title }}</p>
-      <h3>{{ provision.label }} {{ provision.heading }}</h3>
-      <p>{{ provision.hierarchy | join(' / ') }}</p>
-      <p>{{ provision.reason }}</p>
-      <p><a href="{{ provision.url }}">Official text</a> · Version {{ provision.instrument.version }}
-        · Retrieved {{ provision.instrument.retrieved_on }}</p>
-      <details>
-        <summary>Read legislative text</summary>
-        <ol class="source-lines">
-        {% for line in provision.lines %}
-          <li style="--depth: {{ provision.line_depths[loop.index0] }}">{{ line }}</li>
-        {% endfor %}
-        </ol>
-        {% for image in provision.images %}
-          <p><a href="{{ image.url }}">{{ image.label }}</a> in the original, after line {{ image.after_line }}.</p>
-        {% endfor %}
-      </details>
-    </article>
-  {% else %}
-    <p>No relevant provision was retrieved.</p>
-  {% endfor %}
-</section>
-<section>
-  <h2>Interpretation and assumptions</h2>
-  {{ rows_of('fact', 'Facts you supplied') }}
-  {{ rows_of('interpretation', 'How the legislation applies') }}
-  {{ rows_of('assumption', 'Assumptions') }}
-  {{ rows_of('missing', 'Missing information') }}
-  {{ rows_of('condition', 'Conditions and exceptions') }}
-  {% if not (result.rows | rejectattr('kind', 'in', ['answer', 'guidance', 'limitation']) | list) %}
-    <p>No interpretation was verified for display.</p>
-  {% endif %}
-</section>
-<section>
-  <h2>Answer and user guidance</h2>
-  {% if result.outcome == 'insufficient' %}
-    <p>The retrieved legislation and facts did not support a definitive answer.</p>
-  {% elif result.outcome == 'partial' %}
-    <p>The available evidence supports only a partial answer.</p>
-  {% endif %}
-  {{ rows_of('answer', 'Answer') }}
-  {{ rows_of('guidance', 'What you can do') }}
-  {{ rows_of('limitation', 'Limitations and uncertainty') }}
-  <p class="scope">This prototype uses only the two stored Queensland instruments and their displayed versions.
-    Automated evidence review can miss errors. This is legislative research, not legal advice.</p>
-</section>
 
+{% if result.dependencies %}
+<details class="retrieval-details">
+  <summary>References outside this answer’s retrieved text ({{ result.dependencies | length }})</summary>
+  <p>These references were outside the available legislation, could not be resolved, or reached a retrieval limit. Some may be incidental to your question.</p>
+  <ul>
+    {% for dependency in result.dependencies %}
+      <li>{{ dependency.label }} · {{ dependency.kind }} · From <a href="#provision-{{ dependency.parent }}">{{ dependency.parent }}</a>
+        {% if dependency.url %}<a href="{{ dependency.url }}">Publisher’s reference</a>{% endif %}
+        {% if dependency.target %} · {{ dependency.target }}{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</details>
+{% endif %}
+  {% if result.sections %}
+    <details>
+      <summary>Enrichment paths</summary>
+      <ul>
+      {% for provision in result.sections %}
+        {% if provision.provenance and provision.provenance.parent %}
+          <li>{{ provision.provenance.parent }} → <a href="#provision-{{ provision.id }}">{{ provision.id }}</a>
+            · {{ provision.provenance.label }} · {{ provision.provenance.clause_depth }} clause hops</li>
+        {% endif %}
+      {% endfor %}
+      </ul>
+    </details>
+  {% endif %}
 {% if result.measurements %}
 <details class="retrieval-details">
   <summary>Token usage and estimated cost</summary>
@@ -109,10 +164,11 @@
           <td>{{ call.seconds }}</td></tr>
       {% endfor %}
       </tbody>
-      <tfoot><tr><th scope="row" colspan="5">Measured calls total</th>
-        <td>{{ '%.8f' | format(result.measurements | rejectattr('estimated_usd', 'none') | sum(attribute='estimated_usd')) }}</td>
+      <tfoot><tr><th scope="row" colspan="5">{{ 'Priced calls subtotal' if result.measurements | selectattr('estimated_usd', 'none') | list else 'Measured calls total' }}</th>
+        <td>{% set priced_calls = result.measurements | rejectattr('estimated_usd', 'none') | list %}{{ '%.8f' | format(priced_calls | sum(attribute='estimated_usd')) if priced_calls else '–' }}</td>
         <td>{{ '%.2f' | format(result.measurements | sum(attribute='seconds')) }}</td></tr></tfoot>
     </table>
   </div>
 </details>
 {% endif %}
+</details>
