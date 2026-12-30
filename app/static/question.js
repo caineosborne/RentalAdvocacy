@@ -3,8 +3,18 @@ const button = form.querySelector("button");
 const status = document.querySelector("#status");
 const result = document.querySelector("#result");
 
+form.elements.question.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey
+      || event.metaKey || event.isComposing) return;
+
+  event.preventDefault();
+  if (!event.repeat && !button.disabled) form.requestSubmit(button);
+});
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (button.disabled) return;
+
   result.replaceChildren();
   const question = form.elements.question.value.trim();
   if (!question) {

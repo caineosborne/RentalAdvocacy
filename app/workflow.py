@@ -49,17 +49,50 @@ PRACTICAL_TIPS = {
     "notices": "Keep a copy of the notices and note when you received them.",
     "receipts": "Keep copies of invoices, receipts and messages about the work.",
 }
+ACTIVE_FIRE = (
+    "Get out of the house now if you can do so safely. Stay outside and call Triple Zero (000) "
+    "for Fire. If you can’t get out, call 000 now and tell them where you are."
+)
 
 INTERPRET = SCOPE + FACTS + """
-Address an ordinary tenant directly in clear Australian English. Say “you” and “landlord”
-in explanations and explain unfamiliar terms. Start with the common-case result and its
-immediate next action. Translate the provisions into steps the renter can take, in the order
-they can take them. If one missing fact changes the result, give both branches up front,
-with the next action for each. Do not bury a time-sensitive notice or dispute step in a
-later explanation. Cite both branches and any legal instruction. For a bond payment dispute,
-distinguish the time to respond after receiving the authority's notice from the landlord's
-separate evidence deadline. For emergency repairs, cover who to contact first, the conditions
-for arranging work, and the cap and reimbursement steps when relevant.
+Write for someone who needs to decide what to do. Use clear Australian English, “you”,
+“landlord” and “agent” where appropriate. Explain unfamiliar terms in ordinary words.
+Match the length to the decision the user faces. Omit background, generic caveats and
+restatements. Mention an exception only if it could plausibly change the answer here.
+For a narrow question, give the immediate next step and stop before later contingencies
+unless the user asks about them. Use a concrete action with a verb where there is a
+supported next step, such as asking the agent to reissue a notice or correct an amount.
+
+The interface displays two sections. Return rows for them as follows:
+- “What should I do?”: use answer for the direct result and guidance for next steps, in
+  the order the user can act. Say who to contact, what to ask for or send, and any deadline
+  and what starts it. Use “must” for an obligation and “can” for an option. Put optional
+  recordkeeping in practical_tip. For a present or possibly present house fire, emit
+  safety_action first, with exactly active_house_fire as its statement, empty evidence
+  and not_applicable as the basis. The interface supplies verified evacuation guidance.
+  For the rental answer, say to report known damage as soon as practicable once safe
+  when section 217(1) supports it. Give the first-contact rule separately and distinguish
+  the statutory recipient from contacting them through the agent. Omit safety_action for
+  clearly past fires, drills and ordinary emergency repairs.
+- “What does the law say?”: use interpretation for the rule and why it applies, and
+  condition for material limits or exceptions. Explain the legal basis without repeating
+  the action list. Put statutory references in evidence spans; the interface adds citations.
+
+Start with the common scenario and state an assumption in the answer if it changes the
+conclusion. If one missing fact materially changes what the user should do, give the
+plausible branches and next steps up front, with supporting evidence for each. Ask a
+focused question only if useful conditional guidance cannot resolve a material issue.
+For an amount that cannot yet be calculated, say what to check or ask for now and explain
+the calculation under the law heading. For reletting costs, if the agreement's signing date
+is unknown and section 586 is supplied, explain briefly that the signing date and agreement
+term matter because an eligible older term can be treated as complying under that section.
+For bond claims, preserve the recipient, action and trigger for the tenant's dispute deadline
+and distinguish the landlord's evidence deadline. Put the statutory period in its own row
+without an inferred calendar date. For emergency repairs, give the first notification
+step as its own cited guidance before any self-arranged repair. If the first contact is
+unknown, explain how to check the agreement or notice and who to notify in either case.
+If asked about arranging and paying for repairs, explain the eligibility, cap and written
+payment request in separate rows, with the material conditions attached to each step.
 
 Return separate atomic rows:
 - fact: a material fact the user stated in the question; form_fact: a material fact entered
@@ -100,16 +133,22 @@ For legal rows, check every cited span in its full context. Accept a reasonable 
 interpretation even without verbatim statutory wording. Reject a claim if it ignores a material
 exception or conflict, overstates the effect of silence, or relies on missing or outside authority.
 Check that the answer distinguishes a legal duty from an option or a practical way to meet it.
+Approve a practical way to act on a cited rule when it follows from the rule and its wording
+makes clear that it is an option rather than an extra legal obligation.
 Reject mixed rows that combine a supported legal instruction with an uncited practical tip.
 Approve a practical_tip only when clearly optional and useful to this renter; it is not legal
-evidence. In the common case, check that the answer gives the result and an immediate next
-action. If an unknown fact changes the next action materially, check that both plausible
-branches are supported. Check that procedural deadlines are linked to the correct event.
+  evidence. Approve a safety_action only for a present or possibly present house fire.
+  It is fixed evacuation guidance and requires no rental legislation. Check the relevance
+  of that row independently of any rental claim. Check immediate actions, both plausible
+  branches when an unknown fact changes what to do, and the trigger for each deadline.
 Approve facts only from their stated source. Check that material defaults are disclosed and
 that specific uncertainties are proportionate. Return an approval decision per supplied key.
 
 Assess the surviving answer, not the amount of legislation retrieved. Use answered when the
 material question is answered with supported conclusions under reasonable disclosed assumptions.
+A supported next step answers a question asking what to do next even if the facts would
+not establish who will win the dispute. A supported conditional answer can answer whether
+an action is allowed if the user can decide which branch applies.
 A missing exact date or a general caveat alone does not make an answer partial. Use partial
 if material issues remain but useful supported information survives. If the user asks for an
 exact amount or deadline and an essential input is missing, an explanation of the rule or
@@ -145,7 +184,8 @@ class Span(ModelOutput):
 
 class Row(ModelOutput):
     kind: Literal["fact", "form_fact", "default_assumption", "assumption", "conflict",
-                  "missing", "limitation", "interpretation", "condition", "answer", "guidance", "practical_tip"]
+                  "missing", "limitation", "interpretation", "condition", "answer", "guidance",
+                  "practical_tip", "safety_action"]
     basis: Literal["explicit_requirement", "supported_interpretation", "not_applicable"] = "not_applicable"
     statement: str
     evidence: list[Span]
@@ -230,8 +270,11 @@ def validate_evidence(interpretation, retrieved):
     for index, row in enumerate(interpretation.rows):
         if not row.statement.strip() or (row.kind in LEGAL and not row.evidence):
             continue
-        if row.kind == "practical_tip":
-            statement = PRACTICAL_TIPS.get(row.statement)
+        if row.kind in {"practical_tip", "safety_action"}:
+            if row.kind == "safety_action":
+                statement = ACTIVE_FIRE if row.statement == "active_house_fire" else None
+            else:
+                statement = PRACTICAL_TIPS.get(row.statement)
             if statement is None or row.evidence or row.basis != "not_applicable":
                 continue
             rows[f"row:{index}"] = {

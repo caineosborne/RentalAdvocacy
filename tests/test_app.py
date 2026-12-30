@@ -47,12 +47,16 @@ def test_question_route_renders_validated_result(monkeypatch):
             Row(kind="form_fact", statement="You entered a periodic agreement.", evidence=[]),
             Row(kind="assumption", statement="I’m assuming the lessor is not exempt.", evidence=[]),
             Row(kind="missing", statement="The last rent increase date could change the answer.", evidence=[]),
+            Row(kind="interpretation", statement="The minimum period runs from the last increase.", evidence=[
+                Span(provision_id=identifier, first_line=1, last_line=1)
+            ]),
         ]),
         Review: Review(outcome="answered", decisions=[
             Decision(key="row:0", approved=True),
             Decision(key="row:1", approved=True),
             Decision(key="row:2", approved=True),
             Decision(key="row:3", approved=True),
+            Decision(key="row:4", approved=True),
             Decision(key=f"reason:{identifier}", approved=True),
         ]),
     }
@@ -82,8 +86,9 @@ def test_question_route_renders_validated_result(monkeypatch):
 
     assert response.status_code == 200
     html = response.text
-    assert html.index(">Answer</h2>") < html.index("Interpretation and assumptions")
-    assert html.index("Interpretation and assumptions") < html.index("Retrieved legislation")
+    assert html.index("What should I do?") < html.index("What does the law say?")
+    assert html.index("What does the law say?") < html.index("Facts and assumptions")
+    assert html.index("Facts and assumptions") < html.index("Retrieved legislation")
     assert html.index("Retrieved legislation") < html.index("Retrieval candidates (1)")
     soup = BeautifulSoup(html, "html.parser")
     top_answer = soup.select_one(".plain-answer")
@@ -119,6 +124,39 @@ def test_question_route_renders_validated_result(monkeypatch):
     assert "&lt;script&gt;" in html
     assert "Cached input" in html and "Reasoning" in html
     assert "0.00078600" in html
+
+
+@pytest.mark.parametrize("keep_cited_guidance", [True, False])
+def test_fire_guidance_appears_before_rental_steps(keep_cited_guidance):
+    from app.legislation import load_corpus
+    from app.main import templates
+    from app.workflow import Interpretation, Row, Span, validate_evidence
+
+    identifier = "act-2008-073:sec.217"
+    provision = load_corpus()[identifier]
+    rows = validate_evidence(Interpretation(outcome="partial", rows=[
+        Row(kind="limitation", statement="I can’t confirm when the house will be fit to live in.", evidence=[]),
+        Row(kind="guidance", statement="Notify the relevant emergency repair contact.", evidence=[
+            Span(provision_id=identifier, first_line=3, last_line=9)
+        ]),
+        Row(kind="safety_action", statement="Arbitrary model text.", evidence=[]),
+        Row(kind="safety_action", statement="active_house_fire", evidence=[]),
+    ]), {identifier: provision})
+    assert set(rows) == {"row:0", "row:1", "row:3"}
+    if not keep_cited_guidance:
+        del rows["row:1"]
+    html = templates.get_template("answer.html").render(result={
+        "outcome": "partial", "rows": list(rows.values()), "sections": [provision], "candidates": [],
+    })
+    assert html.index("Get out of the house") < html.index("Triple Zero (000)")
+    assert html.index("Triple Zero (000)") < html.index("Once you’re safe")
+    follow_up = (
+        "Notify the relevant emergency repair contact." if keep_cited_guidance
+        else "You can also let your agent know what happened."
+    )
+    assert html.index("Once you’re safe") < html.index(follow_up) < html.index("What does the law say?")
+    assert "Queensland Fire Department" in html
+    assert "Arbitrary model text" not in html
 
 
 def test_model_access_disabled_by_default(monkeypatch):

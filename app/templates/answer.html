@@ -5,8 +5,8 @@
   {% endfor %}
 {% endmacro %}
 
-{% macro rows_of(kind, heading, skip_statement=none) %}
-  {% set rows = result.rows | selectattr('kind', 'equalto', kind) | rejectattr('statement', 'equalto', skip_statement) | list %}
+{% macro rows_of(kind, heading) %}
+  {% set rows = result.rows | selectattr('kind', 'equalto', kind) | list %}
   {% if rows %}
     {% if heading %}<h3>{{ heading }}</h3>{% endif %}
     <ul class="claims">
@@ -21,29 +21,54 @@
   {% endif %}
 {% endmacro %}
 
-{% set lead_limitation = (result.rows | selectattr('kind', 'equalto', 'limitation') | first | default(none)) if result.outcome != 'answered' else none %}
-{% set answers = result.rows | selectattr('kind', 'equalto', 'answer') | list %}
+{% set answers = (result.rows | selectattr('kind', 'equalto', 'answer') | list) if result.outcome in ['answered', 'partial'] else [] %}
+{% set guidance = result.rows | selectattr('kind', 'equalto', 'guidance') | list %}
+{% set safety_actions = result.rows | selectattr('kind', 'equalto', 'safety_action') | list %}
+{% set practical_tips = result.rows | selectattr('kind', 'equalto', 'practical_tip') | list %}
+{% if safety_actions or answers or guidance or practical_tips or result.outcome in ['outside_scope', 'insufficient'] %}
 <section class="plain-answer" aria-labelledby="plain-answer-title">
-  <h2 id="plain-answer-title">Answer</h2>
-  {% if result.outcome == 'outside_scope' %}
-    <p>This question needs legal sources beyond the Queensland rental laws this tool covers.</p>
-  {% elif result.outcome == 'insufficient' %}
-    <p>I couldn’t determine an answer from the available legislation and facts.</p>
-  {% else %}
+  <h2 id="plain-answer-title">What should I do?</h2>
+  {% if safety_actions %}
+    <p><strong>{{ safety_actions[0].statement }}</strong>
+      <a href="https://www.fire.qld.gov.au/safety-education/using-fire-indoors/structural">Queensland Fire Department</a>
+    </p>
+    <h3>Once you’re safe</h3>
+    {% if not (answers or guidance) %}
+      <p>Check your lease or any later notice for the emergency repair contact. You can also let your agent know what happened.</p>
+    {% endif %}
+  {% endif %}
+  {% if result.outcome in ['answered', 'partial'] %}
     {% for row in answers %}
       <p>{{ row.statement }} {{ citations(row) }}</p>
-    {% else %}
-      {{ rows_of('interpretation', none) }}
     {% endfor %}
+  {% elif not safety_actions %}
+    {% if result.outcome == 'outside_scope' %}
+      <p>This question needs legal sources beyond the Queensland rental laws this tool covers.</p>
+    {% else %}
+      <p>I couldn’t determine an answer from the available legislation and facts.</p>
+    {% endif %}
   {% endif %}
-  {{ rows_of('guidance', 'What you can do') }}
-  {{ rows_of('condition', 'When the answer may differ') }}
-  {% if lead_limitation %}<p>{{ lead_limitation.statement }}</p>{% endif %}
+  {{ rows_of('guidance', none) }}
   {{ rows_of('practical_tip', 'Optional practical tips') }}
 </section>
+{% endif %}
 
-<section aria-labelledby="interpretation-title">
-  <h2 id="interpretation-title">Interpretation and assumptions</h2>
+{% set explanations = result.rows | selectattr('kind', 'in', ['interpretation', 'condition', 'limitation']) | list %}
+{% if explanations or safety_actions %}
+<section aria-labelledby="law-title">
+  <h2 id="law-title">What does the law say?</h2>
+  {{ rows_of('interpretation', none) }}
+  {{ rows_of('condition', 'When the answer may differ') }}
+  {{ rows_of('limitation', none) }}
+  {% if safety_actions and not explanations and result.outcome in ['outside_scope', 'insufficient'] %}
+    <p>I couldn’t verify how Queensland rental law applies from the available legislation and facts.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if result.form_conflicts or (result.rows | selectattr('kind', 'in', ['fact', 'form_fact', 'default_assumption', 'assumption', 'conflict', 'missing']) | list) %}
+<details class="retrieval-details">
+  <summary>Facts and assumptions</summary>
   {{ rows_of('fact', 'Facts from your question') }}
   {{ rows_of('form_fact', 'Details you entered') }}
   {{ rows_of('default_assumption', 'Default assumptions used') }}
@@ -54,13 +79,9 @@
       {% for conflict in result.form_conflicts %}<li>{{ conflict }}</li>{% endfor %}
     </ul>
   {% endif %}
-  {% if answers or result.outcome != 'partial' %}{{ rows_of('interpretation', 'How the legislation applies') }}{% endif %}
   {{ rows_of('missing', 'Details that could change the answer') }}
-  {{ rows_of('limitation', 'Limitations and uncertainty', lead_limitation.statement if lead_limitation else none) }}
-  {% if not (result.rows | selectattr('kind', 'in', ['fact', 'form_fact', 'default_assumption', 'assumption', 'conflict', 'interpretation', 'missing', 'limitation']) | list) %}
-    <p>No further interpretation was verified for display.</p>
-  {% endif %}
-</section>
+</details>
+{% endif %}
 
 <details open class="retrieval-details retrieved-legislation">
   <summary>Retrieved legislation ({{ result.sections | length }})</summary>

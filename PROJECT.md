@@ -26,6 +26,8 @@ The application must demonstrate:
 
 It is not sufficient to provide a list of legislative references alongside an answer. There must be an explicit relationship between each substantive claim and the legislation supporting it.
 
+For an active house fire, the app can also show fixed emergency guidance from the Queensland Fire Department. It appears ahead of rental advice and is presented as safety guidance.
+
 The application must distinguish between:
 
 | Classification | Description |
@@ -110,7 +112,7 @@ Start with the simplest viable solution and evaluate its performance.
 
 ## 3. User Experience
 
-Show the validated answer and practical options first, with inline citations. Follow with interpretation, assumptions and full legislative provisions. Keep retrieval candidates and operational details collapsed by default.
+Show “What should I do?” first, with a direct answer, next steps and inline citations. Use “What does the law say?” for the explanation and material exceptions. Keep facts, assumptions, retrieval candidates and operational details available on demand, and show the full retrieved provisions below the answer.
 
 ### 3.1 Relevant Legislation
 

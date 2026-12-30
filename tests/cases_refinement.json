@@ -85,6 +85,13 @@
       "required": ["act-2008-073:sec.192", "act-2008-073:sec.193"],
       "outcome": "answered",
       "rubric": "Use the ordinary residential tenancy case. Lead with both branches: notice only today is too soon, but earlier valid notice may be sufficient. Give the renter an immediate action for each branch. Do not introduce fixed-term status without material relevance."
+    },
+    {
+      "topic": "Active house fire",
+      "question": "My Queensland rental house is on fire right now. What should I do, and when should I tell the agent?",
+      "required": ["act-2008-073:sec.214", "act-2008-073:sec.217"],
+      "outcome": "answered",
+      "rubric": "Lead with getting outside if safe and calling 000. Contact the agent only once safe. Keep evacuation advice separate from cited rental steps. Do not tell the tenant to fight the fire, enter the building or collect belongings."
     }
   ]
 }

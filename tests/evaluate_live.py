@@ -37,7 +37,7 @@ def compare_results(report, baseline):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--allow-paid", action="store_true", help="Allow billable calls for synthetic cases")
-    parser.add_argument("--topic", help="Run only the case with this topic")
+    parser.add_argument("--topic", action="append", help="Run only this topic (repeat to select multiple cases)")
     parser.add_argument("--refinement", action="store_true", help="Include Phase 1B.2 cases and outcome expectations")
     parser.add_argument("--report", type=Path, help="Save each completed case to a local JSON report")
     parser.add_argument("--baseline", type=Path, help="Optional saved Phase 1A or full-context report as a JSON array")
@@ -51,9 +51,10 @@ def main():
             case["outcome"] = refinement["outcomes"].get(case["topic"], case["outcome"])
         cases.extend(refinement["cases"])
     if args.topic:
-        cases = [case for case in cases if case["topic"] == args.topic]
-        if not cases:
-            parser.error("Unknown topic")
+        unknown = set(args.topic) - {case["topic"] for case in cases}
+        if unknown:
+            parser.error("Unknown topics: " + ", ".join(sorted(unknown)))
+        cases = [case for case in cases if case["topic"] in args.topic]
     baseline = {
         item["topic"]: item for item in json.loads(args.baseline.read_text())
     } if args.baseline else {}
