@@ -34,6 +34,28 @@ def test_hybrid_combines_semantic_keyword_and_explicit_matches(tmp_path):
     assert candidates[identifiers[1]]["semantic_rank"] == 1
 
 
+def test_dual_query_merge_preserves_explicit_references_and_both_rankings(tmp_path):
+    corpus = load_corpus()
+    original, shared, explicit, rewritten = (f"act-2008-073:sec.{number}" for number in (93, 112, 193, "357A"))
+    units = {key: corpus[key] for key in (original, shared, explicit, rewritten)}
+    index = tmp_path / "embeddings.npz"
+    update_index(embedding_inputs(units), lambda texts: [vector(i) for i in range(len(texts))], index)
+    search = "Property manager mentioned section 193 while I was packing up"
+    normalised = "Ending a tenancy, access by the lessor and financial consequences under section 357A"
+
+    def embed(queries):
+        assert queries == [search, normalised]
+        return [2 * vector(0) + vector(1), 2 * vector(3) + vector(1)]
+
+    trace = {}
+    candidates = hybrid_search(search, units, embed, RetrievalSettings(semantic_count=2, keyword_min=1e6, candidate_count=4),
+                               index, normalised_query=normalised, trace=trace)
+    assert list(candidates) == [explicit, shared, original, rewritten]
+    assert candidates[explicit]["explicit_match"] and not candidates[rewritten]["explicit_match"]
+    assert candidates[shared]["original_query_rank"] == candidates[shared]["normalised_query_rank"] == 3
+    assert trace == {"original_ids": [explicit, original, shared], "normalised_ids": [explicit, rewritten, shared]}
+
+
 def test_index_reuses_unchanged_rows_and_detects_stale_index(tmp_path):
     index = tmp_path / "embeddings.npz"
     calls = []

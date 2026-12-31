@@ -86,8 +86,22 @@
       <span class="qa-stage-description">See what you entered and which details the app treats as unknown or assumes by default.</span>
     </summary>
     <div class="qa-content">
-      <h3>Search query</h3>
+      <h3>Original search query</h3>
       <pre>{{ trace.search_query }}</pre>
+      <h3>Query normalisation</h3>
+      {% if trace.normalisation.query %}
+        <pre>{{ trace.normalisation.query }}</pre>
+        {% if trace.normalisation.status == 'unchanged' %}<p>Nano returned the same query. Search ran once.</p>{% endif %}
+      {% elif trace.normalisation.status == 'fallback' %}
+        <p>Nano did not return a usable query. Search used the original query.</p>
+      {% else %}<p>Normalisation is off for this run.</p>{% endif %}
+      {% if trace.normalisation.usage %}
+        {% set usage = trace.normalisation.usage %}
+        <p>{{ usage.model }} · {{ usage.seconds }} s
+          {% if usage.input_tokens is defined %} · {{ usage.input_tokens }} input and {{ usage.output_tokens }} output tokens{% endif %}
+          {% if usage.estimated_usd is not none %} · Est. US${{ '%.8f' | format(usage.estimated_usd) }}{% endif %}
+        </p>
+      {% endif %}
       {% if trace.queensland_today %}<p>Queensland date supplied to the model · {{ trace.queensland_today }}</p>{% endif %}
       {% for key, label in [('user_supplied', 'Tenancy details supplied'), ('defaults', 'Defaults'), ('unknown_on_form', 'Unknown on the form')] %}
         <h3>{{ label }}</h3>
@@ -110,11 +124,23 @@
     </summary>
     <div class="qa-content">
       <p>{{ 'Hybrid (BM25 and embeddings)' if trace.retrieval_method == 'hybrid' else 'Keyword (BM25)' }} · Candidates in the order sent to the selection model</p>
+      {% if trace.normalisation.status == 'used' %}
+        <p>Search ran with both queries. The two lists were combined before selection.</p>
+        {% for label, ids in [('Original query', trace.search_ranking.original_ids), ('Normalised query', trace.search_ranking.normalised_ids)] %}
+          <details class="qa-record">
+            <summary>{{ label }} ranking ({{ ids | length }})</summary>
+            <ol>{% for id in ids %}<li><code>{{ id }}</code></li>{% endfor %}</ol>
+          </details>
+        {% endfor %}
+      {% endif %}
       {{ copy_headings(result.candidates) }}
       {% for candidate in result.candidates %}
         <details class="qa-record">
           <summary>{{ loop.index }}. {{ candidate.label }} {{ candidate.heading }}</summary>
           <p><a href="{{ candidate.url }}">{{ candidate.instrument.title }}</a> · Version {{ candidate.instrument.version }} · <code>{{ candidate.id }}</code></p>
+          {% if trace.normalisation.status == 'used' %}
+            <p>Rank for original query {{ candidate.original_query_rank or '–' }} · Rank for normalised query {{ candidate.normalised_query_rank or '–' }}</p>
+          {% endif %}
           <p>Keyword rank {{ candidate.keyword_rank or '–' }}{% if candidate.keyword_score | default(none) is not none %} ({{ '%.3f' | format(candidate.keyword_score) }}){% endif %}
             · Semantic rank {{ candidate.semantic_rank or '–' }}{% if candidate.semantic_score | default(none) is not none %} ({{ '%.3f' | format(candidate.semantic_score) }}){% endif %}
             {% if candidate.explicit_match %} · Explicit reference{% endif %}

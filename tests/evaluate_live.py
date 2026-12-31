@@ -1,6 +1,7 @@
 """Evaluate hybrid retrieval on synthetic questions and report measured API usage."""
 
 import argparse
+from dataclasses import replace
 import json
 import random
 import sys
@@ -13,6 +14,7 @@ from app.legislative_tools import LegislativeLookup, ToolLimits
 from app.legislation import load_corpus
 from app.references import load_reference_index
 from app.model import configured_embeddings, configured_model, configured_model_id, utc_timestamp
+from app.query_normalisation import normalise_question
 from app.retrieval import DIMENSIONS, EMBEDDING_MODEL, RetrievalSettings, hybrid_search, retrieval_units
 from app.tenancy import Question
 from app.workflow import answer_question
@@ -49,6 +51,8 @@ def main():
     parser.add_argument("--refinement", action="store_true", help="Include Phase 1B.2 cases and outcome expectations")
     parser.add_argument("--base-sample", type=int, metavar="N", help="Randomly sample N of the new base questions")
     parser.add_argument("--matched", action="store_true", help="Run the ten Phase 1B.2 practical-answer benchmark cases")
+    parser.add_argument("--paraphrases", action="store_true", help="Include unseen query-normalisation cases")
+    parser.add_argument("--normalisation", choices=("on", "off"), help="Override query normalisation for this run")
     parser.add_argument("--report", type=Path, help="Save each completed case to a local JSON report")
     parser.add_argument("--baseline", type=Path, help="Optional saved baseline report as a JSON array")
     args = parser.parse_args()
@@ -56,7 +60,7 @@ def main():
         parser.error("This evaluation requires --allow-paid")
     cases = json.loads(Path(__file__).with_name("cases.json").read_text())
     if args.base_sample is not None:
-        if args.refinement or args.matched or args.topic:
+        if args.refinement or args.matched or args.topic or args.paraphrases:
             parser.error("--base-sample selects its own questions")
         questions = json.loads(Path(__file__).with_name("cases_base.json").read_text())
         if not 1 <= args.base_sample <= len(questions):
@@ -72,6 +76,8 @@ def main():
             "Inspection tomorrow with uncertain notice date",
         }
         cases.extend(case for case in refinement["cases"] if not args.matched or case["topic"] in matched_topics)
+    if args.paraphrases:
+        cases.extend(json.loads(Path(__file__).with_name("cases_normalisation.json").read_text()))
     if args.topic:
         unknown = set(args.topic) - {case["topic"] for case in cases}
         if unknown:
@@ -84,6 +90,8 @@ def main():
     model = configured_model_id()
     run_started_at = utc_timestamp()
     settings = RetrievalSettings.from_environment()
+    if args.normalisation is not None:
+        settings = replace(settings, normalise_query=args.normalisation == "on")
     corpus = load_corpus()
     units = retrieval_units(corpus)
     reference_index = load_reference_index(corpus)
@@ -111,7 +119,11 @@ def main():
         form = Question(question=case["question"], **case.get("form", {}))
         details = form.case_details()
         search_question = form.search_query(details)
-        candidates = hybrid_search(search_question, units, embed, settings)
+        normalisation = normalise_question(form.question.strip(), calls, enabled=settings.normalise_query)
+        rewritten = (form.search_query(details, question=normalisation["query"])
+                     if normalisation["status"] == "used" else None)
+        ranking = {}
+        candidates = hybrid_search(search_question, units, embed, settings, normalised_query=rewritten, trace=ranking)
 
         lookup = LegislativeLookup(search_question, units, reference_index, tool_limits)
 
@@ -126,6 +138,7 @@ def main():
             "model": model, "method": settings.method,
             "run_started_at": run_started_at, "started_at": started_at, "finished_at": utc_timestamp(),
             "topic": case["topic"], "question": case["question"],
+            "normalisation": normalisation, "search_ranking": ranking,
             "candidate_ids": list(candidates), "retrieved": retrieved,
             "initial_ids": result.get("initial_ids", []),
             "procedure_provisions": [

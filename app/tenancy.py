@@ -75,11 +75,11 @@ class Question(BaseModel):
             "unknown_on_form": unknown, "form_conflicts": conflicts,
         }
 
-    def search_query(self, case_details):
+    def search_query(self, case_details, *, question=None):
         supplied = case_details["user_supplied"]
         tags = [
             f"{label}: {supplied[key]}" for key, label in (
                 ("accommodation_type", "Accommodation type"), ("agreement_type", "Agreement type"),
             ) if key in supplied
         ]
-        return "\n".join([self.question.strip(), *tags])
+        return "\n".join([(self.question if question is None else question).strip(), *tags])

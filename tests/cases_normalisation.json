@@ -1,0 +1,22 @@
+[
+  {
+    "topic": "Unseen early handover and payment",
+    "question": "I need to hand the keys back eight months into a year-long rental agreement in Queensland. What do I tell the property manager, and can they bill me until someone else takes the place?",
+    "required": ["act-2008-073:sec.327", "act-2008-073:sec.357A"],
+    "rubric": "Address both ending the agreement and what the renter might owe. Explain the role of agreement or a valid route to end the tenancy, the conditional reletting calculation and any material uncertainty about the agreement or reletting. Do not give a dollar figure."
+  },
+  {
+    "topic": "Unseen property manager walk-through",
+    "question": "The property manager texted this morning that they want to do their usual look around tomorrow. It's an ordinary house rental in Queensland and I haven't agreed. Is one day's warning enough and what can I do?",
+    "required": ["act-2008-073:sec.192", "act-2008-073:sec.193"],
+    "outcome": "answered",
+    "rubric": "Recognise a routine inspection rather than assuming another entry ground. Explain the notice rule under the stated facts and a practical next step."
+  },
+  {
+    "topic": "Unseen cold taps and repairs",
+    "question": "All the taps at my rented Queensland house have gone cold since last night, and there is no other way to get hot water. Is this something they need to treat as urgent?",
+    "required": ["act-2008-073:sec.214"],
+    "outcome": "answered",
+    "rubric": "Recognise a potential breakdown of an essential hot-water appliance. Give the answer on the stated facts or explain the diagnosis assumption. Do not invent a deadline."
+  }
+]

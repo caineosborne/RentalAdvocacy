@@ -13,6 +13,7 @@ from app.legislative_tools import LegislativeLookup, ToolLimits
 from app.legislation import load_corpus
 from app.references import load_reference_index
 from app.model import ModelUnavailable, configured_embeddings, configured_model
+from app.query_normalisation import normalise_question
 from app.retrieval import EMBEDDING_MODEL, DIMENSIONS, RetrievalSettings, hybrid_search, retrieval_units
 from app.tenancy import Question
 from app.workflow import answer_question
@@ -64,14 +65,18 @@ def render_question(request: Request, form: Question, *, qa):
         search_question = form.search_query(case_details)
         corpus = load_corpus()
         units = retrieval_units(corpus)
-        candidates = hybrid_search(search_question, units, embed, settings)
+        normalisation = normalise_question(question, measurements, enabled=settings.normalise_query)
+        rewritten = (form.search_query(case_details, question=normalisation["query"])
+                     if normalisation["status"] == "used" else None)
+        ranking = {} if qa else None
+        candidates = hybrid_search(search_question, units, embed, settings, normalised_query=rewritten, trace=ranking)
         reference_index = load_reference_index(corpus)
         tool_limits = ToolLimits.from_environment()
 
         lookup = LegislativeLookup(search_question, units, reference_index, tool_limits)
 
         trace = {"search_query": search_question, "retrieval_method": settings.method,
-                 "case_details": case_details} if qa else None
+                 "case_details": case_details, "normalisation": normalisation, "search_ranking": ranking} if qa else None
         result = answer_question(question, candidates, ask, case_details=case_details, lookup=lookup, trace=trace)
         result["candidates"] = list(candidates.values())
         result["measurements"] = measurements

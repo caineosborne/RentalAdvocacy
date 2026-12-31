@@ -217,7 +217,8 @@ Phase 2 covers QCAT decisions, including licensing, ingestion, authority classif
 
 ```text
 Question, optional tenancy details and Queensland date
-    → Hybrid candidate ranking
+    → Optional Nano query normalisation for search
+    → Hybrid ranking of the original and normalised queries, merged by provision ID
     → Model selection of provision identifiers
     → Selected provisions, mandatory dependencies and reference IDs
     → Model interpretation with on-demand retrieval and claim-level line spans
@@ -226,6 +227,7 @@ Question, optional tenancy details and Queensland date
 ```
 
 - `app/tenancy.py` separates supplied details, unknowns and factual defaults.
+- `app/query_normalisation.py` rewrites the original question for search and falls back to the original when unavailable. The answer workflow retains the original question.
 - `app/legislation.py` parses the official HTML and writes versioned JSON. `app/references.py` builds the local legislation indexes during ingestion.
 - `app/retrieval.py` ranks candidates using the local embedding index and BM25. `app/legislative_tools.py` uses the existing reference and definition lookups to deliver only the additional local evidence requested within each stage’s limits.
 - `app/workflow.py` handles selection, interpretation and claim validation. `app/model.py` handles model configuration, API calls and usage estimates.

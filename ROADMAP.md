@@ -18,6 +18,7 @@
 - Resolve forward and reverse references.
 - Retrieve relevant definitions.
 - Generate grounded answers with legislative citations.
+- Normalise search queries with Nano and merge both searches within the existing candidate limit. The QA view exposes both rankings. Broader paraphrase coverage remains a UAT task after the first paired test. [Query normalisation evaluation](EVALUATION.md#query-normalisation-uat)
 
 ### 1B.2 – Humanise the Response
 

@@ -34,6 +34,7 @@ class RetrievalSettings:
     semantic_min: float = -1
     keyword_min: float = 0
     method: str = "hybrid"
+    normalise_query: bool = True
 
     @classmethod
     def from_environment(cls):
@@ -44,6 +45,7 @@ class RetrievalSettings:
             semantic_min=float(os.getenv("RENTAL_RAG_SEMANTIC_MIN", "-1")),
             keyword_min=float(os.getenv("RENTAL_RAG_KEYWORD_MIN", "0")),
             method=os.getenv("RENTAL_RETRIEVAL_METHOD", "hybrid").strip().lower(),
+            normalise_query=os.getenv("RENTAL_NORMALISE_QUERY", "1") == "1",
         )
         if settings.method not in {"hybrid", "keyword"}:
             raise ValueError("RENTAL_RETRIEVAL_METHOD must be hybrid or keyword.")
@@ -224,20 +226,12 @@ def explicit_references(question, units):
     return matches
 
 
-def hybrid_search(question, units, embed, settings, path=INDEX):
-    semantic = []
-    similarity = {}
-    if settings.method == "hybrid":
-        hashes, vectors = load_vectors(embedding_inputs(units), path)
-        query = normalize(embed([question]), 1)[0]
-        similarity = dict(zip(hashes, vectors @ query, strict=True))
-        semantic = sorted(
-            (key for key, score in similarity.items() if score >= settings.semantic_min),
-            key=lambda key: (-similarity[key], key),
-        )[:settings.semantic_count]
+def rank_query(question, units, settings, similarity, explicit, procedure):
+    semantic = sorted(
+        (key for key, score in similarity.items() if score >= settings.semantic_min),
+        key=lambda key: (-similarity[key], key),
+    )[:settings.semantic_count]
     keyword = keyword_ranking(question, units, settings)
-    explicit = set(explicit_references(question, units))
-    procedure = procedure_candidates(question, units)
     semantic_ranks = {key: rank for rank, key in enumerate(semantic, 1)}
     keyword_ranks = {key: rank for rank, key in enumerate(keyword, 1)}
     pool = (set(semantic) | set(keyword) | explicit) - procedure.keys()
@@ -255,6 +249,44 @@ def hybrid_search(question, units, embed, settings, path=INDEX):
             "semantic_score": float(similarity[key]) if key in semantic_ranks else None,
             "keyword_score": keyword.get(key), "procedure_topic": procedure.get(key),
         }
+        for key in ranked
+    }
+
+
+def hybrid_search(question, units, embed, settings, path=INDEX, *, normalised_query=None, trace=None):
+    queries = [question]
+    if normalised_query and normalised_query != question:
+        queries.append(normalised_query)
+    similarities = [{} for _ in queries]
+    if settings.method == "hybrid":
+        hashes, vectors = load_vectors(embedding_inputs(units), path)
+        query_vectors = normalize(embed(queries), len(queries))
+        similarities = [dict(zip(hashes, vectors @ query, strict=True)) for query in query_vectors]
+
+    # Only the original question can reserve procedure provisions or assert an explicit citation.
+    explicit = set(explicit_references(question, units))
+    procedure = procedure_candidates(question, units)
+    original = rank_query(question, units, settings, similarities[0], explicit, procedure)
+    if len(queries) == 1:
+        if trace is not None:
+            trace.update(original_ids=list(original), normalised_ids=[])
+        return original
+
+    normalised = rank_query(normalised_query, units, settings, similarities[1], explicit, procedure)
+    original_ranks = {key: rank for rank, key in enumerate(original, 1)}
+    normalised_ranks = {key: rank for rank, key in enumerate(normalised, 1)}
+    if trace is not None:
+        trace.update(original_ids=list(original), normalised_ids=list(normalised))
+
+    def fused_rank(key):
+        score = sum(1 / (60 + ranks[key]) for ranks in (original_ranks, normalised_ranks) if key in ranks)
+        return key not in explicit, -score, original_ranks.get(key, math.inf), key
+
+    pool = (original.keys() | normalised.keys()) - procedure.keys()
+    ranked = [*procedure, *sorted(pool, key=fused_rank)[:max(0, settings.candidate_count - len(procedure))]]
+    return {
+        key: {**(original.get(key) or normalised[key]), "original_query_rank": original_ranks.get(key),
+              "normalised_query_rank": normalised_ranks.get(key)}
         for key in ranked
     }
 

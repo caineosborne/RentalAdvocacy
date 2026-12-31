@@ -113,3 +113,31 @@ Input fell 12.4% and output fell 1.8%. Estimated cost rose 52.2%. Cached input f
 - After: “Before booking, check the cost: the maximum you can incur for emergency repairs you arrange is the amount of four weeks’ rent under your agreement.”
 
 The comparison supports the shift toward clearer next steps. It also shows that exact citations and full required-provision coverage can coexist with incomplete qualifications or overstated wording. The bond result and the missing inspection entry window are the clearest regressions to carry into the next Phase 1B.2 review.
+
+## Query normalisation UAT
+
+On 31 December 2026, one unseen early-handover question was run twice. The renter wanted to return the keys eight months into a one-year agreement and asked what to tell the property manager and what they might owe. Both runs used GPT-6.1 Terra for answering, the same legislative snapshots, and a 36-provision candidate limit. Only the second run used GPT-5.4 Nano and a second retrieval query. [UAT fixture and review rubric](tests/cases_normalisation.json)
+
+| Check | Original query | Original plus Nano query |
+| --- | --- | --- |
+| Reletting costs (s 357A) | Absent from the shortlist and final evidence | Seventh in the merged shortlist and cited |
+| Notice of intention to leave (s 327) | Retrieved through tools and cited | Retrieved through tools and cited |
+| Schedule 1 notice-period table | Retrieved and cited | Absent from the retrieved evidence and final answer |
+| Approved answer | Explained notice timing and left the cost calculation unresolved | Explained conditional reletting costs and left the notice period unresolved |
+| Estimated total cost | US$0.06110 | US$0.04271 |
+| End-to-end latency | 44.64 s | 30.40 s |
+
+Nano took 1.91 seconds and used 191 input tokens and 88 output tokens, for an estimated US$0.000148. It preserved both time periods and both questions, and added search terms for subletting and rent arrears even though the renter had raised neither. The original-query run needed a correction and a final review. The observed latency and cost difference includes those extra calls. This single pair leaves both the retrieval benefit and the missing notice-period detail to be checked across more paraphrases.
+
+To repeat this test with paid requests authorised, run each mode once and use separate report paths. The evaluator can exit nonzero when it misses a required provision, even after saving the report.
+
+```sh
+PYTHONPATH=. uv run --no-project python tests/evaluate_live.py --allow-paid \
+  --paraphrases --topic 'Unseen early handover and payment' --normalisation off \
+  --report data/index/normalisation-original.json
+PYTHONPATH=. uv run --no-project python tests/evaluate_live.py --allow-paid \
+  --paraphrases --topic 'Unseen early handover and payment' --normalisation on \
+  --report data/index/normalisation-nano.json
+```
+
+The original run files are saved locally under `data/index/query-normalisation-uat-20261231/`. Git excludes that directory.

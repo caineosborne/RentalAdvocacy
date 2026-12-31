@@ -78,7 +78,8 @@ def test_question_route_renders_validated_result(monkeypatch):
 
     monkeypatch.setattr(main, "configured_model", configured_model)
     monkeypatch.setattr(main, "configured_embeddings", lambda *_: None)
-    def search(question, units, *_):
+    monkeypatch.setenv("RENTAL_NORMALISE_QUERY", "0")
+    def search(question, units, *_, **kwargs):
         assert "Agreement type: periodic agreement" in question
         return {identifier: units[identifier]}
 
@@ -187,8 +188,11 @@ def test_model_access_disabled_by_default(monkeypatch):
     assert "disabled" in response.json()["detail"]
 
 
-def test_qa_view_traces_stage_retrieval_and_review(monkeypatch):
+@pytest.mark.parametrize("normalisation", ["disabled", "used", "fallback"])
+def test_qa_view_traces_stage_retrieval_and_review(monkeypatch, normalisation):
     from app import main
+    from app import query_normalisation
+    from types import SimpleNamespace
     from app.workflow import Decision, Interpretation, Review, Row, Selection, SelectionItem, Span
 
     rule, mandatory, draft_extra, review_extra = (f"act-2008-073:sec.{section}" for section in (193, 192, 194, 195))
@@ -197,8 +201,11 @@ def test_qa_view_traces_stage_retrieval_and_review(monkeypatch):
     def ask(schema, instructions, payload, *, retrieval_stage=None):
         schemas.append(schema)
         if schema is Selection:
+            assert "When can the agent enter? <script>" in payload
+            assert "Unannounced entry notice" not in payload
             return Selection(provisions=[SelectionItem(provision_id=rule, reason="Entry notice")])
         if schema is Interpretation:
+            assert json.loads(payload)["question"] == "When can the agent enter? <script>"
             retrieval_stage.invoke("get_references", {"provision_id": mandatory, "direction": "reverse"})
             retrieval_stage.invoke("get_provision", {"provision_id": draft_extra})
             return Interpretation(outcome="answered", rows=[
@@ -218,8 +225,34 @@ def test_qa_view_traces_stage_retrieval_and_review(monkeypatch):
         ])
 
     monkeypatch.setenv("RENTAL_RETRIEVAL_METHOD", "keyword")
+    monkeypatch.setenv("RENTAL_NORMALISE_QUERY", "0" if normalisation == "disabled" else "1")
     monkeypatch.setattr(main, "configured_model", lambda _: ask)
-    monkeypatch.setattr(main, "hybrid_search", lambda query, units, *_: {rule: units[rule]})
+
+    nano_questions = []
+
+    def create(**kwargs):
+        nano_questions.append(kwargs["input"])
+        assert kwargs["model"] == "gpt-5.4-nano"
+        assert kwargs["store"] is False
+        return SimpleNamespace(status="completed" if normalisation == "used" else "incomplete",
+                               output_text="Unannounced entry notice <script>", usage=SimpleNamespace(
+                                   input_tokens=250, output_tokens=40, input_tokens_details=None, output_tokens_details=None,
+                               ))
+
+    monkeypatch.setattr(query_normalisation, "configured_client", lambda: SimpleNamespace(
+        responses=SimpleNamespace(create=create),
+    ))
+
+    def search(query, units, *_, normalised_query, trace):
+        assert query == "When can the agent enter? <script>"
+        if normalisation == "used":
+            assert normalised_query == "Unannounced entry notice <script>"
+        else:
+            assert normalised_query is None
+        trace.update(original_ids=[rule], normalised_ids=[rule] if normalised_query else [])
+        return {rule: units[rule]}
+
+    monkeypatch.setattr(main, "hybrid_search", search)
     link = BeautifulSoup(client.get("/").text, "html.parser").select_one('a[target="_blank"]')
     assert link["href"].endswith("/qa")
     qa_page = BeautifulSoup(client.get("/qa").text, "html.parser")
@@ -233,6 +266,13 @@ def test_qa_view_traces_stage_retrieval_and_review(monkeypatch):
     soup = BeautifulSoup(response.text, "html.parser")
     inputs, rag, selection, drafting, checks, review, answer, sources = soup.select("details.qa-stage")
     assert "When can the agent enter?" in inputs.get_text()
+    assert nano_questions == ([] if normalisation == "disabled" else ["When can the agent enter? <script>"])
+    if normalisation == "used":
+        assert "Unannounced entry notice &lt;script&gt;" in response.text
+        assert "0.00010000" in inputs.get_text()
+        assert "Normalised query ranking" in rag.get_text()
+    elif normalisation == "fallback":
+        assert "Search used the original query" in inputs.get_text()
     assert "1 candidate" in rag.summary.get_text()
     assert "2 sent to drafting" in selection.summary.get_text()
     assert f"From {rule}" in selection.get_text()
@@ -264,12 +304,28 @@ def test_qa_view_traces_stage_retrieval_and_review(monkeypatch):
     assert inputs.select_one(".qa-copy-button") is None
 
     schemas.clear()
-    monkeypatch.setattr(main, "hybrid_search", lambda *_: {})
+    monkeypatch.setattr(main, "hybrid_search", lambda *_, **__: {})
     empty = client.post("/qa/answer", json={"question": "When can the agent enter?"})
     assert empty.status_code == 200
     assert "Selection was skipped" in empty.text
     assert "qa-copy-button" not in empty.text
     assert not schemas
+
+
+def test_nano_api_failure_falls_back_without_logging_the_error(monkeypatch):
+    from openai import OpenAIError
+    from app import query_normalisation
+
+    def unavailable():
+        raise OpenAIError("Private provider error detail")
+
+    monkeypatch.setattr(query_normalisation, "configured_client", unavailable)
+    measurements = []
+    result = query_normalisation.normalise_question("My agent wants to do a walk-through tomorrow", measurements, enabled=True)
+    assert result["status"] == "fallback" and result["query"] is None
+    assert result["usage"] == measurements[0]
+    assert measurements[0]["estimated_usd"] is None
+    assert "Private provider error detail" not in str(result)
 
 
 @pytest.mark.parametrize("model_name,effort", [
