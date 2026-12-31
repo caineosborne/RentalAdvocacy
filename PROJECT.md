@@ -5,7 +5,7 @@
 
 Build a Queensland rental legislation research assistant for residential tenants. It helps people understand their rights, obligations and practical options in plain Australian English, while keeping the reasoning and legislative evidence visible.
 
-The current implementation is a single-question local prototype through Phase 1B.2. It uses two official legislative snapshots and does not resolve questions that require outside sources or unavailable historical versions. [ROADMAP.md](ROADMAP.md) records current status and [EVALUATION.md](EVALUATION.md) records the measured benchmark results.
+The current implementation is a single-question local prototype with on-demand legislative retrieval. It uses two official legislative snapshots and does not resolve questions that require outside sources or unavailable historical versions. [ROADMAP.md](ROADMAP.md) records current status and [EVALUATION.md](EVALUATION.md) records the measured benchmark results.
 
 ## 2. Fundamental Design Principles
 
@@ -160,7 +160,7 @@ Distinguish between:
 - Rights or options available under legislation.
 - Practical suggestions that are not legislative requirements.
 
-Optional recordkeeping tips are reviewed and labelled separately from cited legal guidance. Lead with the common-case result and next action. When a missing fact determines which rule applies, explain both actionable outcomes up front.
+Optional recordkeeping tips are reviewed separately and shown alongside the relevant steps. Lead with the common-case result and next action in everyday language. When a missing fact determines which rule applies, explain both actionable outcomes up front.
 
 ### 3.5 Limitations and Missing Information
 
@@ -199,177 +199,19 @@ The application must acknowledge that the two legislative instruments do not nec
 
 ## 5. Development Roadmap
 
-### Phase 1 — Core Legislative Assistant
+[ROADMAP.md](ROADMAP.md) is the source for phase names, statuses and planned deliverables.
 
-Phase 1 should be independently deployable and useful without any subsequent phases.
+Phase 1A structures the official snapshots and preserves provision identifiers, hierarchy and traceability. Phase 1B.1 covers hybrid retrieval, the initial provision selection, deterministic reference and definition lookups, and evidence-linked answers. The local procedure lookups keep related rules together for bond disputes and emergency repairs. The original full-context prototype is available at Git revision `0fca7ba`.
 
-#### Phase 1A — Legislative Retrieval and Interpretation
+Phase 1B.2 is in progress. The interface already displays practical steps separately from the cited legal explanation. The single-question experience still needs review for proportional qualifications, material exceptions, reasonable defaults and how directly it answers the renter’s question. Review should check that supplied facts override defaults, that unknowns and conflicts remain explicit, and that supported portions survive when some claims fail evidence review. The [practical answer review](EVALUATION.md#phase-1b2-practical-answer-review) records the existing 10-question suite and findings.
 
-Build the initial question-and-answer pipeline.
+Phase 1C will carry forward relevant user-supplied facts, assumptions, unresolved questions and legislative evidence. Follow-up answers should reassess earlier conclusions when facts change. Evidence remains traceable to legislation across turns. Earlier assistant answers must not serve as legal authority.
 
-Functionality:
+Phase 1D will cover visibility and management of clause pairings. Existing mandatory pairings are maintained in the code. The proposed frequency threshold will be considered in Phase 1D.3 and assessed against retrieval quality.
 
-- Ingest the Act and Regulation.
-- Preserve legislative structure and hierarchy.
-- Identify relevant provisions based on a user question.
-- Interpret the retrieved legislation.
-- Generate structured, source-linked responses.
-- Validate legislative citations and extracts.
-- Identify missing facts.
-- Identify insufficient legislative coverage.
-- Prevent unsupported legal conclusions from reaching the user.
+Phase 1E covers model and cost optimisation. On-demand legislative retrieval was implemented under the former Phase 1B.3 numbering. Its [matched benchmark](EVALUATION-1B3.md) records the measured context reduction, cost, latency and answer-quality trade-offs.
 
-The original full-context prototype established a working baseline. The live app now uses local semantic similarity and BM25 ranking to narrow the selection prompt. The model selects from those candidates. Targeted local lookups keep payment, notice and dispute provisions together for bond deductions, and contact, authorisation, spending and reimbursement provisions together for emergency repairs. Keyword-only retrieval is available for comparison. The full-context prototype remains available at Git revision `0fca7ba` and does not run as part of the live app.
-
-#### Phase 1B — Legislative Context Enrichment
-
-Expand the initial legislative context through internal relationships.
-
-Support:
-
-- Forward statutory references.
-- Reverse statutory references.
-- Legislative definitions.
-- Exceptions and exclusions.
-- References between the Act and Regulation.
-
-Illustrative example:
-
-```text
-Question
-    → Section 12
-        → Section 10
-            → Definition 3
-        → Section 15
-```
-
-All material retrieved provisions should be made available to the interpretation stage.
-
-Where relationships are explicit, resolve them deterministically rather than making unnecessary LLM calls.
-
-Maintain a record of why each provision was retrieved.
-
-For example:
-
-```text
-Section 12 — Initial question retrieval
-Section 10 — Explicit reference from Section 12
-Definition 3 — Definition referenced by Section 10
-Section 15 — Potential exception to Section 12
-```
-
-This creates traceability not only over the final answer but also over the retrieval process.
-
-Use recursive retrieval with:
-
-- Duplicate detection.
-- Circular reference protection.
-- Configurable depth and context limits.
-- Visibility of unresolved references.
-- Visibility of retrieval limits being reached.
-
-Detect references to external legislation, but do not retrieve them during Phase 1.
-
-#### Phase 1B.2 — Tenant experience and interpretation
-
-The single-question assistant addresses Queensland tenants in plain Australian English. It gives the validated answer and practical options first, followed by interpretation, full legislative evidence and collapsed retrieval diagnostics. Inline citations link to the provision and identify a supporting subsection where the stored lines make that clear.
-
-Optional tenancy details separate accommodation type, agreement type, signing, commencement, end and event dates. The current date in Queensland anchors relative dates. Explicit facts override defaults. A selection of “Not sure” remains uncertain. The assistant flags conflicting facts and uses an ordinary private residential tenancy and a current or prospective situation only as working assumptions where appropriate. Fixed-term status matters only where it changes the answer.
-
-The interpretation and review stages distinguish express legislative rules from reasonable interpretations supported by the cited provisions. Review checks each claim independently and preserves supported portions. Generic caveats or undisputed defaults do not make an otherwise supported answer partial. A question is outside scope if it materially requires unavailable outside authority. An insufficient outcome is reserved for cases with no meaningful supported answer.
-
-The seven original Terra cases and eight refinement fixtures have been evaluated. [EVALUATION.md](EVALUATION.md) records coverage, outcome differences, targeted retests, estimated cost and latency. The fixtures and model review do not establish legal correctness. Review this single-question experience before proceeding to Phase 1C.
-
-#### Phase 1C — Conversational Follow-up
-
-Support both assistant-initiated and user-initiated follow-up questions.
-
-**Assistant-initiated follow-up**
-
-Identify missing facts that could materially affect the answer and request clarification.
-
-**User-initiated follow-up**
-
-Allow users to ask subsequent questions about the same circumstances.
-
-Maintain structured conversational state, distinguishing:
-
-- Facts supplied by the user.
-- Assumptions made by the application.
-- Unresolved questions.
-- Previously retrieved legislation.
-- Previous conclusions.
-- Supporting legislative sources.
-
-Reassess earlier conclusions when new information becomes available.
-
-Do not simply append new information to the previous answer without reconsidering the applicable legislation.
-
-Previous LLM-generated answers must not become authoritative sources for subsequent answers.
-
-### Phase 2 — Wider Legislative Coverage
-
-Optional expansion beyond the core rental legislation.
-
-#### Phase 2A — Explicit External References
-
-Retrieve provisions from other legislative instruments explicitly referenced by the core legislation.
-
-Extend the recursive retrieval architecture across legislative boundaries.
-
-#### Phase 2B — Implicit Legislative Dependencies
-
-Identify situations where additional legislation may be relevant despite not being explicitly referenced.
-
-Potential examples include:
-
-- Anti-discrimination legislation.
-- Body corporate legislation.
-- Domestic violence legislation.
-- Tribunal legislation.
-- Property law.
-
-This is a more complex, LLM-driven discovery problem and should not be implemented until there is evidence of user demand.
-
-### Phase 3 — Case Law
-
-Introduce relevant judicial and tribunal interpretations.
-
-#### Phase 3A — QCAT Residential Tenancy Decisions
-
-Build a searchable corpus of published QCAT residential tenancy decisions.
-
-Extract:
-
-- Case citation.
-- Decision date.
-- Relevant legislative provisions.
-- Material facts.
-- Legal issues.
-- Findings and reasoning.
-- Outcome.
-
-Link decisions to the legislative provisions they interpret.
-
-#### Phase 3B — QCAT Appeal Decisions
-
-Expand coverage to appeal decisions and consider their relative authority.
-
-#### Phase 3C — Queensland Court Judgments
-
-Include relevant higher court decisions interpreting rental legislation.
-
-#### Phase 3D — Wider Australian Case Law
-
-Potentially investigate relevant decisions from other jurisdictions.
-
-This is optional and significantly increases complexity.
-
-Case law retrieval must eventually account for legislative amendments, judicial hierarchy, conflicting decisions, subsequent appeals and factual distinctions.
-
-Published decisions are not necessarily a complete representation of all tenancy disputes.
-
-Phases 2 and 3 are independent development streams. Phase 2B does not need to be completed before Phase 3A.
+Phase 2 covers QCAT decisions, including licensing, ingestion, authority classification and testing. Preserve decision dates, citations, material facts, findings and the legislation interpreted, so each decision can be read in context. Phase 3 covers supporting Queensland legislation and cross-instrument retrieval, including explicit statutory references and dependencies that require identifying a related provision.
 
 ## 6. Application Architecture
 
@@ -377,15 +219,15 @@ Phases 2 and 3 are independent development streams. Phase 2B does not need to be
 Question, optional tenancy details and Queensland date
     → Hybrid candidate ranking
     → Model selection of provision identifiers
-    → Local provision lookup and bounded context enrichment
-    → Model interpretation with claim-level line spans
-    → Deterministic citation checks and separate model evidence review
+    → Selected provisions, mandatory dependencies and reference IDs
+    → Model interpretation with on-demand retrieval and claim-level line spans
+    → Deterministic citation checks and separate evidence review with its own retrieval budget
     → Answer, interpretation, full provisions and diagnostics
 ```
 
 - `app/tenancy.py` separates supplied details, unknowns and factual defaults.
 - `app/legislation.py` parses the official HTML and writes versioned JSON. `app/references.py` builds the local legislation indexes during ingestion.
-- `app/retrieval.py` ranks candidates using the local embedding index and BM25. `app/enrichment.py` follows explicit links and selects scoped definitions and relevant reverse references within configured limits.
+- `app/retrieval.py` ranks candidates using the local embedding index and BM25. `app/legislative_tools.py` uses the existing reference and definition lookups to deliver only the additional local evidence requested within each stage’s limits.
 - `app/workflow.py` handles selection, interpretation and claim validation. `app/model.py` handles model configuration, API calls and usage estimates.
 - `app/main.py` connects these stages to the Jinja interface. The page receives only the approved answer rows and the retrieved source material.
 
@@ -499,7 +341,7 @@ Where a claim fails validation:
 - Preserve supported portions of the answer.
 - Explicitly acknowledge uncertainty when material information or authority is missing.
 
-The app does not restart retrieval after evidence review.
+Evidence review can retrieve additional provisions before deciding which drafted claims to approve.
 
 ## 9. Lessons from the Award Checker
 
@@ -612,15 +454,13 @@ A disclaimer alone is not sufficient to address legal liability.
 
 ## 12. Current Development Plan
 
-The local prototype through Phase 1B.2 is implemented. It covers legislative ingestion, hybrid ranking, bounded enrichment, claim-level evidence review and the tenant-facing answer flow. The evaluation suite documents both observed improvements and remaining limitations.
+Phase 1A and Phase 1B.1 are complete. The active development phase is 1B.2, Humanise the Response. The local prototype includes bounded on-demand legislative retrieval, claim-level evidence review and the tenant-facing answer flow. The [roadmap](ROADMAP.md) records the planned phases.
 
 ## 13. Next Review
 
 1. Review single-question answers with Queensland tenants and people with relevant legal expertise.
 2. Check that substantive conclusions, exceptions and transitions are accurately supported, including edge cases that the synthetic fixtures do not cover.
-3. Review retrieval omissions, costs, latency and accessibility before deciding whether to start Phase 1C or prepare a deployment.
-
-Phase 1C, wider legislation, case law and public deployment remain future work.
+3. Retest the existing 10-question suite as Phase 1B.2 changes are made. Compare practical usefulness, evidence, exceptions, cost and latency against the saved results. [Evaluation review](EVALUATION.md)
 
 ## 14. Overriding Project Philosophy
 

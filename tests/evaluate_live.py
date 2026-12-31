@@ -2,13 +2,14 @@
 
 import argparse
 import json
+import random
 import sys
 from pathlib import Path
 from time import perf_counter
 
 from dotenv import load_dotenv
 
-from app.enrichment import EnrichmentSettings, enrich_context
+from app.legislative_tools import LegislativeLookup, ToolLimits
 from app.legislation import load_corpus
 from app.references import load_reference_index
 from app.model import configured_embeddings, configured_model, configured_model_id, utc_timestamp
@@ -31,7 +32,14 @@ def compare_results(report, baseline):
         "baseline_estimated_total_usd": baseline.get("estimated_total_usd"),
         "baseline_elapsed_seconds": baseline.get("elapsed_seconds"),
         "baseline_rows": baseline.get("rows"),
+        "provision_count_delta": len(current) - len(previous),
+        "input_tokens_delta": report["input_tokens"] - usage_total(baseline.get("calls", []), "input_tokens"),
+        "output_tokens_delta": report["output_tokens"] - usage_total(baseline.get("calls", []), "output_tokens"),
     }
+
+
+def usage_total(calls, field):
+    return sum(call.get(field, 0) for call in calls)
 
 
 def main():
@@ -39,17 +47,31 @@ def main():
     parser.add_argument("--allow-paid", action="store_true", help="Allow billable calls for synthetic cases")
     parser.add_argument("--topic", action="append", help="Run only this topic (repeat to select multiple cases)")
     parser.add_argument("--refinement", action="store_true", help="Include Phase 1B.2 cases and outcome expectations")
+    parser.add_argument("--base-sample", type=int, metavar="N", help="Randomly sample N of the new base questions")
+    parser.add_argument("--matched", action="store_true", help="Run the ten Phase 1B.2 practical-answer benchmark cases")
     parser.add_argument("--report", type=Path, help="Save each completed case to a local JSON report")
-    parser.add_argument("--baseline", type=Path, help="Optional saved Phase 1A or full-context report as a JSON array")
+    parser.add_argument("--baseline", type=Path, help="Optional saved baseline report as a JSON array")
     args = parser.parse_args()
     if not args.allow_paid:
         parser.error("This evaluation requires --allow-paid")
     cases = json.loads(Path(__file__).with_name("cases.json").read_text())
-    if args.refinement:
+    if args.base_sample is not None:
+        if args.refinement or args.matched or args.topic:
+            parser.error("--base-sample selects its own questions")
+        questions = json.loads(Path(__file__).with_name("cases_base.json").read_text())
+        if not 1 <= args.base_sample <= len(questions):
+            parser.error(f"--base-sample must be between 1 and {len(questions)}")
+        chosen = random.sample(range(len(questions)), args.base_sample)
+        cases = [{"topic": f"Base Q{index + 1:02}", "question": questions[index]} for index in chosen]
+    if args.refinement or args.matched:
         refinement = json.loads(Path(__file__).with_name("cases_refinement.json").read_text())
         for case in cases:
             case["outcome"] = refinement["outcomes"].get(case["topic"], case["outcome"])
-        cases.extend(refinement["cases"])
+        matched_topics = {
+            "Bond deduction and notice deadline", "Emergency repair contact and reimbursement",
+            "Inspection tomorrow with uncertain notice date",
+        }
+        cases.extend(case for case in refinement["cases"] if not args.matched or case["topic"] in matched_topics)
     if args.topic:
         unknown = set(args.topic) - {case["topic"] for case in cases}
         if unknown:
@@ -65,7 +87,7 @@ def main():
     corpus = load_corpus()
     units = retrieval_units(corpus)
     reference_index = load_reference_index(corpus)
-    enrichment_settings = EnrichmentSettings.from_environment()
+    tool_limits = ToolLimits.from_environment()
     reports = []
     failures = 0
     if args.report:
@@ -91,14 +113,14 @@ def main():
         search_question = form.search_query(details)
         candidates = hybrid_search(search_question, units, embed, settings)
 
-        def enrich(selected):
-            return enrich_context(search_question, selected, corpus, units, reference_index, enrichment_settings)
+        lookup = LegislativeLookup(search_question, units, reference_index, tool_limits)
 
-        result = answer_question(form.question, candidates, ask, case_details=details, enrich=enrich)
+        result = answer_question(form.question, candidates, ask, case_details=details, lookup=lookup)
         retrieved = [section["id"] for section in result["sections"]]
-        required = set(case["required"])
+        expected_outcome = case.get("outcome")
+        required = set(case.get("required", []))
         missing = sorted(required - set(retrieved))
-        failures += bool(missing) or result["outcome"] != case["outcome"]
+        failures += bool(missing) or (expected_outcome is not None and result["outcome"] != expected_outcome)
         priced = [call["estimated_usd"] for call in calls if call["estimated_usd"] is not None]
         report = {
             "model": model, "method": settings.method,
@@ -114,10 +136,14 @@ def main():
                 for section in result["sections"] if section["id"] not in result.get("initial_ids", [])
             },
             "dependencies": result["dependencies"],
-            "missing_from_candidates": sorted(required - candidates.keys()),
-            "missing_from_initial_selection": sorted(required - set(result.get("initial_ids", []))),
-            "missing_expected_provisions": missing, "outcome": result["outcome"],
-            "expected_outcome": case["outcome"], "human_review_rubric": case["rubric"],
+            "tool_calls": result.get("tool_calls", []),
+            "evidence_ids": sorted({span["provision_id"] for row in result["rows"] for span in row["evidence"]}),
+            "input_tokens": usage_total(calls, "input_tokens"),
+            "output_tokens": usage_total(calls, "output_tokens"),
+            "missing_from_candidates": sorted(required - candidates.keys()) if "required" in case else None,
+            "missing_from_initial_selection": sorted(required - set(result.get("initial_ids", []))) if "required" in case else None,
+            "missing_expected_provisions": missing if "required" in case else None, "outcome": result["outcome"],
+            "expected_outcome": expected_outcome, "human_review_rubric": case.get("rubric"),
             "form": case.get("form", {}), "diagnostics": result.get("diagnostics", {}),
             "rows": result["rows"], "calls": calls,
             "elapsed_seconds": round(perf_counter() - start, 3),
@@ -126,11 +152,10 @@ def main():
         report["baseline_comparison"] = compare_results(report, baseline.get(case["topic"]))
         reports.append(report)
         save_report()
-        print(
-            f"{report['finished_at']} {model} | {case['topic']}: {result['outcome']} "
-            f"(expected {case['outcome']}, {len(missing)} required provisions missed)",
-            file=sys.stderr, flush=True,
-        )
+        summary = f"{report['finished_at']} {model} | {case['topic']}: {result['outcome']}"
+        if expected_outcome is not None:
+            summary += f" (expected {expected_outcome}, {len(missing)} required provisions missed)"
+        print(summary, file=sys.stderr, flush=True)
     run_finished_at = utc_timestamp()
     for report in reports:
         report["run_finished_at"] = run_finished_at

@@ -1,5 +1,11 @@
 # Queensland Rental Law Assistant evaluation
 
+## Current review status
+
+Phase 1A (Deterministic Legislation Processing) and Phase 1B.1 (Core RAG Architecture) are complete. Phase 1B.2 (Humanise the Response) is in progress. Continue reviewing whether answers lead with a usable next step, state only material qualifications and make assumptions clear. Use the existing 10-question suite for retests. [Development roadmap](ROADMAP.md)
+
+The on-demand retrieval comparison and bond retest were recorded under the former Phase 1B.3 numbering. Model and cost optimisation now sits in Phase 1E. The proposed 75% pairing rule with at least five observations is deferred to Phase 1D.3. [On-demand retrieval review](EVALUATION-1B3.md)
+
 The following results are from synthetic questions run with GPT‑6.1 Terra. Estimated costs use the API-reported token counts and the published list rates. They do not represent billed totals.
 
 | Run | Expected provisions missing | Outcome matches | Estimated USD | Median question time |
@@ -53,3 +59,57 @@ The separate active-fire case put getting outside and calling Triple Zero ahead 
 The current emergency response is ordered correctly on screen and still waits for generation and review. Serving evacuation advice during a retrieval failure, API failure or long response would require a path that can display it before that pipeline. The inspection notice case also encountered an unresolved entry provision in the matched run. A prompt can disclose that gap, and retrieving the missing text consistently calls for a separate retrieval change. Each current response was rendered and its inline citation targets checked. These checks cover evidence links and the fixture expectations. Legal correctness and complete coverage require independent review.
 
 The matched runs and targeted retests are saved locally in `data/index/phase1b2-humanise-baseline.json`, `phase1b2-humanise-revised.json`, `phase1b2-humanise-final.json`, `phase1b2-humanise-targeted.json` and `phase1b2-humanise-confirmation.json`. The targeted and confirmation runs use the current prompt. The first and second revision rows above remain separate full matched runs.
+
+## Phase 1B.3.1 on-demand retrieval
+
+The [matched comparison and targeted retest](EVALUATION-1B3.md) cover the same ten scenarios and the saved Phase 1B.2 baseline, including per-question answer quality, cited provisions, tool requests, token use, cost and latency.
+
+## Phase 1B.2 conversational advice review
+
+The practical answer prompt now asks for an immediate answer in everyday language, a concrete next step, and reassurance supported by the cited law. It keeps the exact deadline, what starts it and any required recipient, form or procedure. Material qualifications stay with the action they affect. Optional recordkeeping tips appear beside the relevant step as separately validated rows. The selection, statutory explanation and evidence review instructions remain as before. The interpretation instructions grew from 1,467 to 1,592 locally counted tokens before case text and tool schemas.
+
+The five matched questions cover a proposed rent increase, a reletting-cost calculation, an RTA bond dispute, emergency repair reimbursement and an inspection with uncertain notice. Both sides use GPT‑6.1 Terra and hybrid retrieval. The before answers come from the saved on-demand run, with the bond answer taken from the later retest that included s 585. The remaining cases use the same fixtures and outcome expectations. The measurements include embedding and tool calls and reflect the API usage of each run. Naturalness and usefulness were assessed from the rendered advice, and the legal review compared the approved rows against the stored provisions and fixture rubrics. [Before responses](data/index/phase1b2-mentor-before.json) · [After responses](data/index/phase1b2-mentor-after.json)
+
+### Usage and outcomes
+
+Each cell shows before → after. USD figures are estimates.
+
+| Question | Input tokens | Output tokens | Est. USD | Outcome |
+| --- | ---: | ---: | ---: | --- |
+| Rent increase | 29,735 → 21,548 | 1,144 → 897 | $0.0246 → $0.0300 | answered → answered |
+| Break lease with missing facts | 21,896 → 22,278 | 1,261 → 1,155 | $0.0154 → $0.0249 | partial → partial |
+| Bond deduction and notice deadline | 34,063 → 25,434 | 1,291 → 1,308 | $0.0237 → $0.0344 | answered → partial |
+| Emergency repair contact and reimbursement | 31,934 → 33,564 | 1,254 → 1,357 | $0.0210 → $0.0355 | answered → answered |
+| Inspection tomorrow with uncertain notice date | 41,745 → 36,807 | 1,305 → 1,425 | $0.0229 → $0.0390 | answered → answered |
+| **Total** | **159,373 → 139,631** | **6,255 → 6,142** | **$0.1076 → $0.1637** | **5/5 → 4/5 expected** |
+
+Input fell 12.4% and output fell 1.8%. Estimated cost rose 52.2%. Cached input fell from 102,237 to 34,438 tokens, while 30-minute cache-write tokens rose from 56,845 to 104,983. The two saved runs had different cache conditions, so the cost difference cannot be attributed to wording alone. The practical sections grew from 566 to 607 words across the five cases. Both sides retrieved every required provision and all 52 citation spans on each side matched the stored text and publisher URLs. The rendered inline links resolved to their provision cards.
+
+### What changed in the answers
+
+| Question | Naturalness and practical usefulness | Accuracy and completeness |
+| --- | --- | --- |
+| Rent increase | The result is less formal and tells the renter what to keep paying. The request to reissue the notice still says “compliant date”. | The new answer retains the 12-month and two-month rules. It drops the explicit exempt-lessor qualification even though s 82A was supplied, and drops the suggestion to check the two relevant dates. [Act ss 91 and 93](https://www.legislation.qld.gov.au/view/whole/html/inforce/2026-08-17/act-2008-073#sec.91) |
+| Break lease | “Can’t be worked out” reads more naturally. The checklist still tells the renter what to find in the signed agreement and what to ask the agent. | Both explain the two calculation branches and the older-agreement transition without inventing an amount. The new answer omits the express domestic-violence exception that the baseline mentioned. The fixture gives no facts suggesting it applies. [Act s 357A](https://www.legislation.qld.gov.au/view/whole/html/inforce/2026-08-17/act-2008-073#sec.357A) |
+| Bond dispute | The new action explains what to write on the approved RTA form, and the optional note about keeping the notice sits beside the deadline. The practical section loses the baseline’s express suggestion to ask for the agent’s evidence. | The 14 days from written notice is retained, along with the separate landlord deadline and the s 585 transition. The new wording says the RTA “must receive” the request, whereas the cited s 136A says to make the request to the authority within the period. The cited span alone does not establish the stronger wording. Interpretation and review both marked the case answered, but the app classified it partial because the surviving actionable rows were labelled guidance. [Act s 136A](https://www.legislation.qld.gov.au/view/whole/html/inforce/2026-08-17/act-2008-073#sec.136A) |
+| Emergency repair reimbursement | The opening explains why the agent’s silence is insufficient on its own. The reimbursement step and optional recordkeeping tip are adjacent. Eligibility to book is still repeated. | The contact branches, suitably qualified plumber, four-week cap and written payment request survive. The short moveable-dwelling tenancy exclusion is now explicit. Both answers phrase one notification branch as going through the agent even though the Act identifies the landlord as the recipient. [Act ss 217–219](https://www.legislation.qld.gov.au/view/whole/html/inforce/2026-08-17/act-2008-073#sec.217) |
+| Inspection tomorrow | Gives the tenant something to check even if notice was timely. The short written follow-up tip sits with the actions and the language is more conversational. | Both keep the seven-day rule, the agreement branch and the general timing restrictions. The new answer adds detail about when an eligible email is taken to be received. It drops the two-hour entry window for unaccompanied entry because s 196 was not retrieved in this run. [Act s 196](https://www.legislation.qld.gov.au/view/whole/html/inforce/2026-08-17/act-2008-073#sec.196) · [Regulation sch 1 cl 48](https://www.legislation.qld.gov.au/view/whole/html/inforce/2026-09-01/sl-2025-0089#sch.1-sec.48) |
+
+### Before and after excerpts
+
+**Rent increase**
+
+- Before: “Ask your landlord or agent to reissue the notice with a compliant effective date.”
+- After: “No. The proposed increase can’t take effect next month: that would be only about six months after the last increase. Your current rent remains payable.”
+
+**Bond dispute**
+
+- Before: “Send the RTA a dispute resolution request in the approved form, asking it to resolve the dispute about the cleaning claim.”
+- After: “Make a dispute resolution request to the RTA using its approved form. Say you disagree with the cleaning claim and want the RTA to help resolve the dispute.”
+
+**Emergency repair**
+
+- Before: “Keep the amount incurred for the emergency repair within the equivalent of four weeks’ rent under your agreement.”
+- After: “Before booking, check the cost: the maximum you can incur for emergency repairs you arrange is the amount of four weeks’ rent under your agreement.”
+
+The comparison supports the shift toward clearer next steps. It also shows that exact citations and full required-provision coverage can coexist with incomplete qualifications or overstated wording. The bond result and the missing inspection entry window are the clearest regressions to carry into the next Phase 1B.2 review.

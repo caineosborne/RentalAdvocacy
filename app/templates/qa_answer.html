@@ -1,0 +1,219 @@
+{% macro provision_links(ids) %}
+  {% for id in ids %}
+    <a class="provision-id" href="#provision-{{ id }}">{{ id }}</a>{{ ", " if not loop.last }}
+  {% else %}None{% endfor %}
+{% endmacro %}
+
+{% macro context_list(provisions) %}
+  <ul class="qa-records">
+    {% for item in provisions %}
+    <li>
+      <strong>{{ item.heading }}</strong>
+      <span class="provision-id">{{ item.id }}</span>
+      {% if item.provenance %}<p>{{ item.provenance.label }}{% if item.provenance.parent %} · From {{ item.provenance.parent }}{% endif %}</p>{% endif %}
+      {% if item.forward_reference_ids %}<p>Forward reference IDs supplied as leads · <span class="provision-id">{{ item.forward_reference_ids | join(', ') }}</span></p>{% endif %}
+      <details>
+        <summary>Read provision text</summary>
+        <ol class="source-lines">
+          {% for line in item.lines.values() %}<li style="--depth: {{ item.line_depths[loop.index0] }}">{{ line }}</li>{% endfor %}
+        </ol>
+        <p><a href="{{ item.url }}">Official text</a> · Version {{ item.version }}</p>
+      </details>
+    </li>
+    {% else %}<li>No provisions.</li>{% endfor %}
+  </ul>
+{% endmacro %}
+
+{% macro tool_calls(stage) %}
+  {% set calls = result.tool_calls | default([]) | selectattr('stage', 'equalto', stage) | list %}
+  <h3>Tool calls ({{ calls | length }})</h3>
+  {% for call in calls %}
+    <details class="qa-record">
+      <summary><code>{{ call.tool }}</code> · {{ call.provision_id or 'Unavailable provision' }} · {{ call.status | replace('_', ' ') }}</summary>
+      {% if call.direction %}<p>Direction · {{ call.direction }}</p>{% endif %}
+      {% if call.term %}<p>Matched definition · {{ call.term }}</p>{% endif %}
+      {% if call.targets %}<p>Resolved target IDs · <span class="provision-id">{{ call.targets | join(', ') }}</span></p>{% endif %}
+      {% if call.returned %}<p>Provision text returned · {{ provision_links(call.returned) }}</p>{% endif %}
+      {% if call.already_available %}<p>Already in this stage’s context · {{ provision_links(call.already_available) }}</p>{% endif %}
+      {% if call.tool == 'get_references' and call.status == 'ok' %}
+        <p>Reference leads ({{ call.references | length }}). Each lead gives an ID or reference label.</p>
+        <ul>
+        {% for lead in call.references %}
+          <li>
+            {% if lead.id is defined %}<code>{{ lead.id }}</code> · {{ lead.heading }}
+            {% else %}{{ lead.label }} · {{ lead.status }}{% endif %}
+            {% if lead.line %} · Source line {{ lead.line }}{% endif %}
+          </li>
+        {% endfor %}
+        </ul>
+        {% if call.omitted %}<p>{{ call.omitted }} additional leads omitted by the tool limit.</p>{% endif %}
+      {% endif %}
+    </details>
+  {% else %}
+    <p>The model made no tool calls in this stage.</p>
+  {% endfor %}
+{% endmacro %}
+
+<section class="qa-run" aria-labelledby="qa-run-heading">
+  <header class="qa-run-heading">
+    <h2 id="qa-run-heading">Run trace</h2>
+    <p>Outcome · {{ result.outcome | replace('_', ' ') }} · {{ result.elapsed_seconds }} s</p>
+  </header>
+
+  <details class="qa-stage">
+    <summary><span class="qa-step">01</span> Case input</summary>
+    <div class="qa-content">
+      <h3>Search query</h3>
+      <pre>{{ trace.search_query }}</pre>
+      {% if trace.queensland_today %}<p>Queensland date supplied to the model · {{ trace.queensland_today }}</p>{% endif %}
+      {% for key, label in [('user_supplied', 'Tenancy details supplied'), ('defaults', 'Defaults'), ('unknown_on_form', 'Unknown on the form')] %}
+        <h3>{{ label }}</h3>
+        <ul>
+          {% for field, value in trace.case_details[key].items() %}
+            <li>{{ field | replace('_', ' ') }} · {{ value }}</li>
+          {% else %}<li>None</li>{% endfor %}
+        </ul>
+      {% endfor %}
+      {% if trace.case_details.form_conflicts %}
+        <h3>Form conflicts</h3>
+        <ul>{% for conflict in trace.case_details.form_conflicts %}<li>{{ conflict }}</li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+  </details>
+
+  <details class="qa-stage" open>
+    <summary><span class="qa-step">02</span> RAG retrieval <span class="qa-count">{{ result.candidates | length }} {{ 'candidate' if result.candidates | length == 1 else 'candidates' }}</span></summary>
+    <div class="qa-content">
+      <p>{{ 'Hybrid (BM25 and embeddings)' if trace.retrieval_method == 'hybrid' else 'Keyword (BM25)' }} · Candidates in the order sent to the selection model</p>
+      {% for candidate in result.candidates %}
+        <details class="qa-record">
+          <summary>{{ loop.index }}. {{ candidate.label }} {{ candidate.heading }}</summary>
+          <p><a href="{{ candidate.url }}">{{ candidate.instrument.title }}</a> · Version {{ candidate.instrument.version }} · <code>{{ candidate.id }}</code></p>
+          <p>Keyword rank {{ candidate.keyword_rank or '–' }}{% if candidate.keyword_score | default(none) is not none %} ({{ '%.3f' | format(candidate.keyword_score) }}){% endif %}
+            · Semantic rank {{ candidate.semantic_rank or '–' }}{% if candidate.semantic_score | default(none) is not none %} ({{ '%.3f' | format(candidate.semantic_score) }}){% endif %}
+            {% if candidate.explicit_match %} · Explicit reference{% endif %}
+            {% if candidate.procedure_topic %} · {{ candidate.procedure_topic }}{% endif %}</p>
+          <blockquote>{{ candidate.text }}</blockquote>
+        </details>
+      {% else %}<p>No candidates met the configured retrieval criteria.</p>{% endfor %}
+    </div>
+  </details>
+
+  <details class="qa-stage">
+    <summary><span class="qa-step">03</span> Selection and paired provisions <span class="qa-count">{{ trace.draft_context | default([]) | length }} sent to drafting</span></summary>
+    <div class="qa-content">
+      {% if trace.selection is defined %}
+        <h3>Model-selected IDs</h3>
+        <p>{{ trace.selected_ids | length }} unique candidate IDs accepted{% if trace.selection.outside_scope %} · Model flagged outside scope{% endif %}.</p>
+        <ul class="qa-records">
+          {% for item in trace.selection.provisions %}
+            <li><code>{{ item.provision_id }}</code> · {{ item.reason }}
+              {% if item.provision_id not in trace.selected_ids %} · Excluded from initial selection{% endif %}</li>
+          {% else %}<li>No IDs selected.</li>{% endfor %}
+        </ul>
+        {% if trace.draft_context is defined %}
+          <h3>Starting provisions sent to drafting</h3>
+          <p>Includes the selected provisions, applicable procedure bundles and mandatory pairings. Open a provision to read its numbered text.</p>
+          {{ context_list(trace.draft_context) }}
+        {% else %}<p>Drafting stopped because selection produced no starting provisions.</p>{% endif %}
+      {% else %}<p>Selection was skipped because retrieval returned no candidates.</p>{% endif %}
+    </div>
+  </details>
+
+  <details class="qa-stage">
+    <summary><span class="qa-step">04</span> Drafting and on-demand retrieval</summary>
+    <div class="qa-content">
+      {% if trace.draft_context is defined %}
+        <p>Draft outcome · {{ result.diagnostics.interpretation_outcome | replace('_', ' ') }}</p>
+        {{ tool_calls('Interpretation') }}
+      {% else %}<p>Drafting was skipped.</p>{% endif %}
+    </div>
+  </details>
+
+  <details class="qa-stage">
+    <summary><span class="qa-step">05</span> Citation checks</summary>
+    <div class="qa-content">
+      {% if trace.claims is defined %}
+        <p>{{ result.diagnostics.legal_rows_with_valid_evidence }} of {{ result.diagnostics.legal_rows_drafted }} drafted legal claims passed the citation checks.</p>
+        {% for claim in trace.claims %}
+          <details class="qa-record">
+            <summary>{{ claim.key }} · {{ claim.draft.kind | replace('_', ' ') }} · {{ 'Passed checks' if claim.validated else 'Failed checks' }}</summary>
+            <p>{{ claim.draft.statement }}</p>
+            {% if claim.validated and claim.validated.statement != claim.draft.statement %}
+              <p>Resolved statement · {{ claim.validated.statement }}</p>
+            {% endif %}
+            {% if claim.draft.evidence %}
+              <ul>
+              {% for span in claim.draft.evidence %}
+                <li><code>{{ span.provision_id }}</code> · Lines {{ span.first_line }}–{{ span.last_line }}</li>
+              {% endfor %}
+              </ul>
+            {% endif %}
+            {% if claim.validated %}
+              {% for evidence in claim.validated.evidence %}
+                <blockquote>{{ evidence.text }}</blockquote>
+              {% endfor %}
+            {% endif %}
+          </details>
+        {% else %}<p>The model drafted no answer rows.</p>{% endfor %}
+      {% else %}<p>Citation checks were skipped.</p>{% endif %}
+    </div>
+  </details>
+
+  <details class="qa-stage">
+    <summary><span class="qa-step">06</span> Evidence review and on-demand retrieval</summary>
+    <div class="qa-content">
+      {% if trace.review_context is defined %}
+        <p>Review outcome · {{ result.diagnostics.review_outcome | replace('_', ' ') }}</p>
+        <h3>Starting provisions sent to review</h3>
+        {{ context_list(trace.review_context) }}
+        {% if trace.review_leads %}
+          <details class="qa-record">
+            <summary>Other provision leads supplied as IDs and headings ({{ trace.review_leads | length }})</summary>
+            <ul>{% for id, heading in trace.review_leads.items() %}<li><code>{{ id }}</code> · {{ heading }}</li>{% endfor %}</ul>
+          </details>
+        {% endif %}
+        {{ tool_calls('Review') }}
+        <h3>Review decisions</h3>
+        <ul class="qa-records">
+        {% for claim in trace.claims if claim.validated %}
+          <li><code>{{ claim.key }}</code> · {% if claim.decision is none %}No decision returned{% elif claim.decision %}Approved{% else %}Not approved{% endif %} · {{ claim.validated.statement }}</li>
+        {% else %}<li>No answer rows reached review.</li>{% endfor %}
+        </ul>
+      {% else %}<p>Evidence review was skipped.</p>{% endif %}
+    </div>
+  </details>
+
+  <details class="qa-stage">
+    <summary><span class="qa-step">07</span> Tenant answer</summary>
+    <div class="qa-content">
+      {% with qa_preview = true %}{% include "answer.html" %}{% endwith %}
+    </div>
+  </details>
+
+  <details class="qa-stage">
+    <summary>Source text and unresolved references <span class="qa-count">{{ result.sections | length }} {{ 'provision' if result.sections | length == 1 else 'provisions' }}</span></summary>
+    <div class="qa-content">
+      {% for provision in result.sections %}
+        <details class="qa-record legislative-provision" id="provision-{{ provision.id }}">
+          <summary>{{ provision.label }} {{ provision.heading }}</summary>
+          <p><a href="{{ provision.url }}">{{ provision.instrument.title }}</a> · Version {{ provision.instrument.version }} · <code>{{ provision.id }}</code></p>
+          <ol class="source-lines">
+            {% for line in provision.lines %}<li style="--depth: {{ provision.line_depths[loop.index0] }}">{{ line }}</li>{% endfor %}
+          </ol>
+        </details>
+      {% else %}<p>No source text was retrieved for the answer.</p>{% endfor %}
+      {% if result.dependencies %}
+        <h3>Unresolved references</h3>
+        <ul>
+          {% for dependency in result.dependencies %}
+            <li>{{ dependency.label }} · {{ dependency.kind }} · From {{ provision_links([dependency.parent]) }}
+              {% if dependency.url %} · <a href="{{ dependency.url }}">Publisher’s reference</a>{% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  </details>
+  {% include "usage.html" %}
+</section>

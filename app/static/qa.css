@@ -1,0 +1,45 @@
+.qa-page {
+  --qa-paper: #f4f6fa;
+  --qa-card: #fff;
+  --qa-rule: #d2dbe6;
+  --qa-ink: #152638;
+  --qa-accent: #235691;
+  color: var(--qa-ink);
+  background: var(--qa-paper);
+}
+.qa-page main { max-width: 60rem; margin-block: clamp(1.5rem, 5vw, 4rem); }
+.qa-page h1, .qa-run h2 { letter-spacing: -.035em; line-height: 1.15; }
+.qa-page a { color: var(--qa-accent); }
+.qa-page button {
+  background: var(--qa-ink);
+  color: var(--qa-card);
+  border: 1px solid var(--qa-ink);
+  border-radius: .25rem;
+}
+.qa-page :focus-visible { outline: 2px solid var(--qa-accent); outline-offset: 3px; }
+.qa-run-heading {
+  border-block-end: 2px solid var(--qa-ink);
+  margin-bottom: .85rem;
+}
+.qa-run-heading h2 { margin-bottom: .25rem; }
+.qa-run-heading p { margin-top: 0; }
+.qa-stage {
+  background: var(--qa-card);
+  border: 1px solid var(--qa-rule);
+  margin-block: .5rem;
+}
+.qa-stage > summary { padding: .8rem 1rem; }
+.qa-stage[open] > summary { background: #e9eff8; }
+.qa-step, .qa-count {
+  color: var(--qa-accent);
+  font-family: ui-monospace, monospace;
+  font-size: .82rem;
+}
+.qa-step { margin-inline: .3rem .5rem; }
+.qa-count { display: inline-block; margin-inline-start: .6rem; }
+.qa-content { padding: .65rem clamp(.8rem, 3vw, 1.25rem) 1rem; overflow-wrap: anywhere; }
+.qa-content h3 { font-size: 1rem; margin-block: 1.1rem .35rem; }
+.qa-content p, .qa-content ul, .qa-content blockquote { margin-block: .55rem; }
+.qa-content pre { white-space: pre-wrap; font-size: .9rem; }
+.qa-record { border-block-end: 1px solid var(--qa-rule); padding-block: .5rem; }
+.qa-records > li { margin-block: .4rem; }

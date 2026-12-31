@@ -1,6 +1,7 @@
 """Web application entry point."""
 
 from pathlib import Path
+from time import perf_counter
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
@@ -8,7 +9,7 @@ from fastapi.templating import Jinja2Templates
 
 from openai import OpenAIError
 
-from app.enrichment import EnrichmentSettings, enrich_context
+from app.legislative_tools import LegislativeLookup, ToolLimits
 from app.legislation import load_corpus
 from app.references import load_reference_index
 from app.model import ModelUnavailable, configured_embeddings, configured_model
@@ -29,6 +30,11 @@ def home(request: Request):
     return templates.TemplateResponse(request=request, name="index.html")
 
 
+@app.get("/qa")
+def qa_home(request: Request):
+    return templates.TemplateResponse(request=request, name="index.html", context={"qa": True})
+
+
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
@@ -36,9 +42,19 @@ def health_check():
 
 @app.post("/answer")
 def submit_question(request: Request, form: Question):
+    return render_question(request, form, qa=False)
+
+
+@app.post("/qa/answer")
+def submit_qa_question(request: Request, form: Question):
+    return render_question(request, form, qa=True)
+
+
+def render_question(request: Request, form: Question, *, qa):
     question = form.question.strip()
     if not question:
         raise HTTPException(422, "Enter a rental law question.")
+    start = perf_counter()
     try:
         measurements = []
         ask = configured_model(measurements)
@@ -50,19 +66,23 @@ def submit_question(request: Request, form: Question):
         units = retrieval_units(corpus)
         candidates = hybrid_search(search_question, units, embed, settings)
         reference_index = load_reference_index(corpus)
-        enrichment_settings = EnrichmentSettings.from_environment()
+        tool_limits = ToolLimits.from_environment()
 
-        def enrich(selected):
-            return enrich_context(search_question, selected, corpus, units, reference_index, enrichment_settings)
+        lookup = LegislativeLookup(search_question, units, reference_index, tool_limits)
 
-        result = answer_question(question, candidates, ask, case_details=case_details, enrich=enrich)
+        trace = {"search_query": search_question, "retrieval_method": settings.method,
+                 "case_details": case_details} if qa else None
+        result = answer_question(question, candidates, ask, case_details=case_details, lookup=lookup, trace=trace)
         result["candidates"] = list(candidates.values())
         result["measurements"] = measurements
+        result["elapsed_seconds"] = round(perf_counter() - start, 3)
         result["form_conflicts"] = case_details["form_conflicts"]
     except ModelUnavailable as error:
         raise HTTPException(503, str(error)) from error
     except (OSError, ValueError, OpenAIError) as error:
         raise HTTPException(503, "A complete, validated response could not be produced.") from error
     return templates.TemplateResponse(
-        request=request, name="answer.html", context={"result": result},
+        request=request, name="qa_answer.html" if qa else "answer.html",
+        context={"result": result, "trace": trace},
+        headers={"Cache-Control": "no-store"} if qa else None,
     )

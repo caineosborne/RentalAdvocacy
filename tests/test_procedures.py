@@ -69,7 +69,7 @@ def test_bond_notice_period_survives_model_selection_and_is_cited():
             ])
         assert schema is Review
         context = json.loads(payload)
-        assert context["rows"]["row:1"]["statement"] == "Keep a copy of the notices and note when you received them."
+        assert context["rows"]["row:1"]["statement"] == "It’s worth keeping a copy of the notice and noting when you received it."
         assert list(context["rows"]) == ["row:0", "row:1"]
         return Review(outcome="answered", decisions=[
             Decision(key="row:0", approved=True), Decision(key="row:1", approved=True),

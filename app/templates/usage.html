@@ -1,0 +1,35 @@
+{% if result.measurements %}
+{% set input_calls = result.measurements | selectattr('input_tokens', 'defined') | list %}
+{% set output_calls = result.measurements | selectattr('output_tokens', 'defined') | list %}
+{% set priced_calls = result.measurements | rejectattr('estimated_usd', 'none') | list %}
+{% set estimated_cost = '%.8f' | format(priced_calls | sum(attribute='estimated_usd')) if priced_calls else none %}
+<details class="retrieval-details review-usage">
+  <summary>
+    {% if input_calls %}{{ '{:,}'.format(input_calls | sum(attribute='input_tokens')) }} {{ 'recorded ' if input_calls | length < result.measurements | length }}input tokens{% else %}Input tokens unavailable{% endif %}
+    · {% if output_calls %}{{ '{:,}'.format(output_calls | sum(attribute='output_tokens')) }} {{ 'recorded ' if output_calls | length < result.measurements | length }}output tokens{% else %}Output tokens unavailable{% endif %}
+    · {% if estimated_cost %}Est. US${{ estimated_cost }}{% if priced_calls | length < result.measurements | length %} for priced calls{% endif %}{% else %}Cost estimate unavailable{% endif %}
+  </summary>
+  <p>Token counts come from OpenAI. Cost is estimated in US dollars at Standard list rates.
+    Input includes cached tokens. Output includes reasoning tokens.
+    {% if result.elapsed_seconds is defined %}Question processing took {{ result.elapsed_seconds }} seconds.{% endif %}</p>
+  <div class="usage-table">
+    <table>
+      <thead><tr><th>Call</th><th>Input</th><th>Cached input</th><th>Output</th><th>Reasoning</th>
+        <th>Est. USD</th><th>Seconds</th></tr></thead>
+      <tbody>
+      {% for call in result.measurements %}
+        <tr><th scope="row">{{ call.stage }}</th><td>{{ call.input_tokens | default('Unavailable') }}</td>
+          <td>{{ call.cached_input_tokens | default('–') }}</td><td>{{ call.output_tokens | default('–') }}</td>
+          <td>{{ call.reasoning_tokens | default('–') }}</td>
+          <td>{{ '%.8f' | format(call.estimated_usd) if call.estimated_usd is not none else '–' }}</td>
+          <td>{{ call.seconds }}</td></tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><th scope="row" colspan="5">{{ 'Priced calls subtotal' if priced_calls | length < result.measurements | length else 'Measured calls total' }}</th>
+        <td>{{ estimated_cost if estimated_cost is not none else '–' }}</td>
+        <td>{{ '%.2f' | format(result.measurements | sum(attribute='seconds')) }}</td></tr></tfoot>
+    </table>
+  </div>
+</details>
+{% endif %}
+

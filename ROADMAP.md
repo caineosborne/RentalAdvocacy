@@ -1,13 +1,83 @@
-# Roadmap
+# Rental Advocacy – Development Roadmap
 
-- **Phase 0 — Project initialisation:** completed the initial app, environment and offline tests.
-- **Phase 1A — Legislative retrieval and interpretation:** local private prototype implemented. Both official consolidations are ingested, and the 250,973-token corpus fits the configured model budget. The interface displays retrieved provisions, interpretation and evidence-linked answers. Offline tests cover the workflow with scripted model responses. The original full-context implementation is preserved at revision `0fca7ba`. No paid full-context benchmark was run.
-- **Phase 1A — Hybrid retrieval:** local embedding index, BM25 and semantic rank fusion, explicit section matches, a collapsed candidate list, and per-call API token and cost reporting. The first seven-question live run found all eight expected provisions in the candidate and selected sets. Five outcomes exactly matched expectations. The pet and lease-break cases returned partial answers and need review before treating the benchmark as passing. The run used an estimated US$0.3326 across 26 calls. A paid full-context comparison was not run.
-- **Phase 1B — Legislative context enrichment:** implemented local forward and reverse reference indexes, scope-aware definition lookup, configurable two-hop clause traversal, dependency notices and provenance. The tenant-facing result shows validated answers and inline citations before interpretation, full provisions and the collapsed technical candidate list. The tuned seven-case Terra run retained all eight expected provisions and added 120 provision instances across the cases, including the exempt lessor definition. Exact outcome matches remained 1/7. Estimated cost was US$0.2606, versus US$0.1740 for the saved Phase 1A Terra run.
-- **Phase 1B.2 — Tenant experience and interpretation:** tenant-facing answers, separate tenancy details and Queensland dates, proportionate factual defaults and uncertainty, supported legal interpretations, subsection citations and a distinct outside-scope outcome. The Terra run matched all seven revised baseline expectations and six of eight new cases. Targeted retests passed after fixes for conflicting accommodation details and historical abstention. Estimated cost for the original seven was US$0.2314 versus US$0.2606 for tuned Phase 1B, with a median near 13 seconds in both runs. Review the single-question workflow before adding conversation. See [EVALUATION.md](EVALUATION.md) for the benchmark results and limits.
-- **Phase 1B.2 — Practical answer refinement:** answers now open with what to do and explain the cited law in a separate section. Active house-fire answers put evacuation and Triple Zero first. Live comparisons and outstanding answer-quality issues are recorded in [EVALUATION.md](EVALUATION.md#phase-1b2-practical-answer-review).
-- **Phase 1C — Conversational follow-up:** maintain structured facts and reassess conclusions; public beta only after satisfactory validation and legal review.
-- **Phase 2 — Wider legislative coverage:** explicit external references, then possible implicit dependencies.
-- **Phase 3 — Case law:** staged investigation of published tribunal decisions, appeals and judgments.
+## Phase 1A – Deterministic Legislation Processing
 
-Phases 2 and 3 are independent. See PROJECT.md for requirements, acceptance criteria and scope.
+**Complete**
+
+- Extract and structure legislation.
+- Maintain clause hierarchy and source traceability.
+- Identify definitions and legislative cross-references.
+
+## Phase 1B – Retrieval and Response
+
+### 1B.1 – Core RAG Architecture
+
+**Complete**
+
+- Retrieve relevant legislative provisions.
+- Resolve forward and reverse references.
+- Retrieve relevant definitions.
+- Generate grounded answers with legislative citations.
+
+### 1B.2 – Humanise the Response
+
+**In progress**
+
+- Separate **What should I do?** from **What does the law say?**
+- Lead with practical, actionable guidance.
+- Apply the 80/20 principle.
+- Reduce unnecessary qualifications and legalistic language.
+- Balance reasonable assumptions against unsupported conclusions.
+- Retest using the existing 10-question test suite.
+
+## Phase 1C – Conversational Q&A
+
+- Enable follow-up questions.
+- Retain relevant conversational context.
+- Allow clarification of the user's circumstances.
+- Retrieve additional legislative provisions where necessary.
+- Avoid unnecessary repetition and retrieval.
+
+## Phase 1D – Paired Clauses Management
+
+### 1D.1 – Visibility
+
+- Expose existing manually configured clause pairings.
+- Identify additional clauses frequently retrieved together.
+
+### 1D.2 – Manual Management
+
+- Provide an interface to review, add, amend and remove clause pairings.
+- Maintain an auditable record of changes.
+
+### 1D.3 – Automated Improvement
+
+- Monitor recurring on-demand clause retrieval.
+- Consider automatically pairing clauses retrieved in at least 75% of relevant queries, with a minimum of five observations.
+- Validate automated pairings against retrieval quality.
+
+## Phase 1E – Model and Cost Optimisation
+
+Previously **1B.3**.
+
+- Review model selection across the complete workflow.
+- Identify opportunities to use cheaper models.
+- Reduce redundant retrieval and token consumption.
+- Benchmark accuracy, cost and response time.
+- Target US$0.01 per query, including follow-up questions.
+
+On-demand legislative retrieval is already implemented. The completed benchmark was recorded under the previous phase number. [Matched benchmark and targeted retest](EVALUATION-1B3.md)
+
+## Phase 2 – QCAT Decisions
+
+- Confirm source licensing and permitted ingestion methods.
+- Develop the ingestion and processing pipeline.
+- Incorporate relevant decisions alongside legislation.
+- Clearly distinguish legislative requirements from tribunal interpretations.
+- Extend the testing framework.
+
+## Phase 3 – Wider Legislation
+
+- Identify relevant supporting Queensland legislation.
+- Expand the legislative knowledge base.
+- Develop cross-legislation retrieval and reasoning.

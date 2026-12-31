@@ -5,27 +5,33 @@
   {% endfor %}
 {% endmacro %}
 
+{% macro row_list(rows) %}
+  <ul class="claims">
+    {% for row in rows %}
+    <li>{{ row.statement }} {{ citations(row) }}
+      {% if row.kind == 'interpretation' and row.basis == 'supported_interpretation' %}
+        <span class="interpretation-basis">Interpretation of the cited provisions</span>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+{% endmacro %}
+
 {% macro rows_of(kind, heading) %}
   {% set rows = result.rows | selectattr('kind', 'equalto', kind) | list %}
   {% if rows %}
     {% if heading %}<h3>{{ heading }}</h3>{% endif %}
-    <ul class="claims">
-      {% for row in rows %}
-      <li>{{ row.statement }} {{ citations(row) }}
-        {% if kind == 'interpretation' and row.basis == 'supported_interpretation' %}
-          <span class="interpretation-basis">Interpretation of the cited provisions</span>
-        {% endif %}
-      </li>
-      {% endfor %}
-    </ul>
+    {{ row_list(rows) }}
   {% endif %}
 {% endmacro %}
+
+{% if not qa_preview %}{% include "usage.html" %}{% endif %}
 
 {% set answers = (result.rows | selectattr('kind', 'equalto', 'answer') | list) if result.outcome in ['answered', 'partial'] else [] %}
 {% set guidance = result.rows | selectattr('kind', 'equalto', 'guidance') | list %}
 {% set safety_actions = result.rows | selectattr('kind', 'equalto', 'safety_action') | list %}
-{% set practical_tips = result.rows | selectattr('kind', 'equalto', 'practical_tip') | list %}
-{% if safety_actions or answers or guidance or practical_tips or result.outcome in ['outside_scope', 'insufficient'] %}
+{% set next_steps = result.rows | selectattr('kind', 'in', ['guidance', 'practical_tip']) | list %}
+{% if safety_actions or answers or next_steps or result.outcome in ['outside_scope', 'insufficient'] %}
 <section class="plain-answer" aria-labelledby="plain-answer-title">
   <h2 id="plain-answer-title">What should I do?</h2>
   {% if safety_actions %}
@@ -48,8 +54,7 @@
       <p>I couldn’t determine an answer from the available legislation and facts.</p>
     {% endif %}
   {% endif %}
-  {{ rows_of('guidance', none) }}
-  {{ rows_of('practical_tip', 'Optional practical tips') }}
+  {% if next_steps %}{{ row_list(next_steps) }}{% endif %}
 </section>
 {% endif %}
 
@@ -83,6 +88,7 @@
 </details>
 {% endif %}
 
+{% if not qa_preview %}
 <details open class="retrieval-details retrieved-legislation">
   <summary>Retrieved legislation ({{ result.sections | length }})</summary>
   {% for provision in result.sections %}
@@ -93,7 +99,7 @@
       <p class="provision-id">{{ provision.id }}</p>
       {% if provision.provenance %}
         <p><strong>{{ provision.provenance.label }}</strong>
-          · Depth {{ provision.provenance.depth }} ({{ provision.provenance.clause_depth }} clause hops)
+
           {% if provision.provenance.parent %} · From <a href="#provision-{{ provision.provenance.parent }}">{{ provision.provenance.parent }}</a>{% endif %}
         </p>
       {% endif %}
@@ -124,7 +130,7 @@
       <a href="{{ candidate.url }}">{{ candidate.label }} {{ candidate.heading }}</a>
       · {{ candidate.instrument.title }} · Version {{ candidate.instrument.version }}
       · combined rank {{ loop.index }}
-      {% if candidate.id in (result.initial_ids | default([])) %} · selected{% elif candidate.id in enriched_ids %} · added during enrichment{% else %} · not selected{% endif %}
+      {% if candidate.id in (result.initial_ids | default([])) %} · selected{% elif candidate.id in enriched_ids %} · retrieved as context{% else %} · not selected{% endif %}
       {% if candidate.semantic_rank %} · semantic rank {{ candidate.semantic_rank }}{% if candidate.semantic_score is not none %} ({{ '%.3f'|format(candidate.semantic_score) }}){% endif %}{% endif %}
       {% if candidate.keyword_rank %} · keyword rank {{ candidate.keyword_rank }}{% if candidate.keyword_score is not none %} ({{ '%.3f'|format(candidate.keyword_score) }}){% endif %}{% endif %}
       {% if candidate.explicit_match %} · explicit reference{% endif %}
@@ -155,40 +161,32 @@
 {% endif %}
   {% if result.sections %}
     <details>
-      <summary>Enrichment paths</summary>
+      <summary>Legislative retrieval paths</summary>
       <ul>
       {% for provision in result.sections %}
         {% if provision.provenance and provision.provenance.parent %}
           <li>{{ provision.provenance.parent }} → <a href="#provision-{{ provision.id }}">{{ provision.id }}</a>
-            · {{ provision.provenance.label }} · {{ provision.provenance.clause_depth }} clause hops</li>
+            · {{ provision.provenance.label }}</li>
         {% endif %}
       {% endfor %}
       </ul>
     </details>
   {% endif %}
-{% if result.measurements %}
+{% if result.tool_calls %}
 <details class="retrieval-details">
-  <summary>Token usage and estimated cost</summary>
-  <p>Token counts come from OpenAI. Cost is estimated in US dollars at Standard list rates.
-    Input includes cached tokens. Output includes reasoning tokens.</p>
-  <div class="usage-table">
-    <table>
-      <thead><tr><th>Call</th><th>Input</th><th>Cached input</th><th>Output</th><th>Reasoning</th>
-        <th>Est. USD</th><th>Seconds</th></tr></thead>
-      <tbody>
-      {% for call in result.measurements %}
-        <tr><th scope="row">{{ call.stage }}</th><td>{{ call.input_tokens | default('Unavailable') }}</td>
-          <td>{{ call.cached_input_tokens | default('–') }}</td><td>{{ call.output_tokens | default('–') }}</td>
-          <td>{{ call.reasoning_tokens | default('–') }}</td>
-          <td>{{ '%.8f' | format(call.estimated_usd) if call.estimated_usd is not none else '–' }}</td>
-          <td>{{ call.seconds }}</td></tr>
-      {% endfor %}
-      </tbody>
-      <tfoot><tr><th scope="row" colspan="5">{{ 'Priced calls subtotal' if result.measurements | selectattr('estimated_usd', 'none') | list else 'Measured calls total' }}</th>
-        <td>{% set priced_calls = result.measurements | rejectattr('estimated_usd', 'none') | list %}{{ '%.8f' | format(priced_calls | sum(attribute='estimated_usd')) if priced_calls else '–' }}</td>
-        <td>{{ '%.2f' | format(result.measurements | sum(attribute='seconds')) }}</td></tr></tfoot>
-    </table>
-  </div>
+  <summary>Legislative tool calls ({{ result.tool_calls | length }})</summary>
+  <ul>
+  {% for call in result.tool_calls %}
+    <li>{{ call.stage }} · {{ call.tool }}{% if call.provision_id %} · {{ call.provision_id }}{% endif %}
+      {% if call.term %} · {{ call.term }}{% endif %}{% if call.direction %} · {{ call.direction }}{% endif %}
+      · {{ call.status | replace('_', ' ') }}
+      {% if call.returned %} · Text returned for {{ call.returned | join(', ') }}{% endif %}
+      {% if call.references %} · Leads for {{ call.references | selectattr('id', 'defined') | map(attribute='id') | join(', ') }}{% endif %}
+      {% if call.omitted %} · {{ call.omitted }} additional references omitted{% endif %}
+    </li>
+  {% endfor %}
+  </ul>
 </details>
 {% endif %}
 </details>
+{% endif %}

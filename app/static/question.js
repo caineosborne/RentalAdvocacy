@@ -25,7 +25,7 @@ form.addEventListener("submit", async (event) => {
   button.disabled = true;
   status.textContent = "Searching the legislation and checking the evidence…";
   try {
-    const response = await fetch("/answer", {
+    const response = await fetch(form.dataset.endpoint, {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({
@@ -59,6 +59,7 @@ result.addEventListener("click", (event) => {
   const citation = event.target.closest('a[href^="#provision-"]');
   if (!citation) return;
   const target = document.getElementById(citation.hash.slice(1));
-  const legislation = target?.closest(".retrieved-legislation");
-  if (legislation) legislation.open = true;
+  for (let parent = target; parent && parent !== result; parent = parent.parentElement) {
+    if (parent instanceof HTMLDetailsElement) parent.open = true;
+  }
 });

@@ -3,17 +3,25 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Queensland Rental Law Assistant</title>
+  <title>{{ 'Retrieval QA' if qa else 'Queensland Rental Law Assistant' }}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='/style.css') }}">
+  {% if qa %}<link rel="stylesheet" href="{{ url_for('static', path='/qa.css') }}">{% endif %}
   <script defer src="{{ url_for('static', path='/question.js') }}"></script>
 </head>
-<body>
+<body{% if qa %} class="qa-page"{% endif %}>
   <main>
     <header>
-      <h1>Queensland Rental Law Assistant</h1>
-      <p>For Queensland renters. Understand your rights, responsibilities and options using Queensland rental laws.</p>
+      {% if qa %}
+        <h1>Retrieval QA</h1>
+        <p>Run a test question and inspect the evidence at each stage.</p>
+        <a href="{{ url_for('home') }}">Tenant view</a>
+      {% else %}
+        <h1>Queensland Rental Law Assistant</h1>
+        <p>For Queensland renters. Understand your rights, responsibilities and options using Queensland rental laws.</p>
+        <a href="{{ url_for('qa_home') }}" target="_blank" rel="noopener">Open retrieval QA in a new tab</a>
+      {% endif %}
     </header>
-    <form id="question-form">
+    <form id="question-form" data-endpoint="{{ url_for('submit_qa_question' if qa else 'submit_question').path }}">
       <label for="question">Question</label>
       <textarea id="question" name="question" rows="5" maxlength="4000" required
         aria-describedby="privacy"></textarea>
@@ -48,7 +56,7 @@
         <p class="context-hint">You can leave these fields blank if you’ve already explained your situation. Without other details, we use an ordinary private residential tenancy and a current situation as working assumptions.</p>
       </details>
       <p id="privacy">Leave out names, addresses and other identifying details. Questions are sent to OpenAI when model access is enabled.</p>
-      <button type="submit">Check legislation</button>
+      <button type="submit">{{ 'Run QA check' if qa else 'Check legislation' }}</button>
     </form>
     <p id="status" role="status"></p>
     <div id="result"></div>

@@ -14,6 +14,8 @@ METHOD_LABELS = {
     "forward": "Forward reference",
     "reverse": "Reverse reference",
     "definition": "Legislative definition",
+    "mandatory": "Mandatory dependency",
+    "on_demand": "Requested by the model",
 }
 COMMON = set("""
     a about an and are as at be been by can could did do does during for from given had has
@@ -65,12 +67,25 @@ def dictionary_entries(index):
     return entries
 
 
-def term_matches(text, index, record, definition=None, *, question_words=None):
+def applicable_definitions(term, index, record, definition=None):
+    """Find definitions in the same instrument and prefer the narrowest applicable scope."""
     scope = record["scope"]
     instrument = record["instrument"]["id"]
     scopes = [f"{instrument}:{key}" for key in scope] + [record["id"]]
     if definition and definition["owner"] not in scopes:
         scopes.append(definition["owner"])
+    applicable = [
+        item for item in index["definitions"].get(term, []) if item["instrument"] == instrument
+        and (item["scope"] is None or item["scope"] in scopes)
+    ]
+    scoped = [item for item in applicable if item["scope"] is not None]
+    if not scoped:
+        return applicable
+    most_specific = max(scopes.index(item["scope"]) for item in scoped)
+    return [item for item in scoped if scopes.index(item["scope"]) == most_specific]
+
+
+def term_matches(text, index, record, definition=None, *, question_words=None):
     lines = [" ".join(line.casefold().split()) for line in text.splitlines()]
     text = " ".join(lines)
     if question_words is not None:
@@ -82,26 +97,20 @@ def term_matches(text, index, record, definition=None, *, question_words=None):
         topical_text = " ".join(lines[number] for number in sorted(important) if number < len(lines))
     else:
         topical_text = text
-    for term, definitions in sorted(index["definitions"].items(), key=lambda item: (-len(item[0]), item[0])):
+    for term in sorted(index["definitions"], key=lambda term: (-len(term), term)):
         if len(term) < 2 or term in {"new", "former", "act", "regulation"}:
             continue
         # Common plural variants retain word boundaries and never match inside unrelated words.
         pattern = re.compile(rf"(?<!\w){re.escape(term)}(?:s|es)?(?!\w)")
         if not pattern.search(text):
             continue
-        applicable = [
-            item for item in definitions if item["instrument"] == instrument
-            and (item["scope"] is None or item["scope"] in scopes)
-        ]
-        scoped = [item for item in applicable if item["scope"] is not None]
+        applicable = applicable_definitions(term, index, record, definition)
+        scoped = any(item["scope"] is not None for item in applicable)
         if not scoped and question_words is not None and not pattern.search(topical_text):
             continue
         if definition and question_words is not None and not scoped and not words(term) & question_words:
             # Dictionary-to-dictionary expansion needs a topic match; explicit signposts still run below.
             continue
-        if scoped:
-            most_specific = max(scopes.index(item["scope"]) for item in scoped)
-            applicable = [item for item in scoped if scopes.index(item["scope"]) == most_specific]
         for item in applicable:
             if not definition or item["id"] != definition["id"]:
                 yield term, item
@@ -120,7 +129,7 @@ def links_for(identifier, record, index, definitions):
     ]
 
 
-def reverse_candidates(identifier, record, universe, index, question_words):
+def reverse_candidates(identifier, record, universe, index, question_words, *, min_relevance=3):
     parent_words = words(record["heading"])
     ranked = []
     seen = set()
@@ -138,7 +147,7 @@ def reverse_candidates(identifier, record, universe, index, question_words):
         if re.search(r"\b(exception|exemption|exclusion|transitional|existing|non-application)\b",
                      other["heading"], re.IGNORECASE):
             relevance += 1
-        if relevance >= 3:
+        if relevance >= min_relevance:
             ranked.append((relevance, source, link))
     return [link for _, _, link in sorted(ranked, key=lambda item: (-item[0], item[1]))]
 

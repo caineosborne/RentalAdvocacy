@@ -116,32 +116,57 @@ def configured_model(measurements=None):
     model = configured_model_id()
     known_model = model in STANDARD_RATES
 
-    def ask_model(schema, instructions, content):
-        options = {}
-        if known_model:
-            estimated_input = input_tokens(schema, instructions, content) + REQUEST_OVERHEAD
-            if estimated_input > MAX_INPUT_TOKENS or estimated_input + OUTPUT_BUDGET > CONTEXT_WINDOW:
-                raise ModelUnavailable("The legislation and question exceed the configured model context budget.")
-            options["reasoning"] = {"effort": "low"}
-        started_at = utc_timestamp()
-        start = perf_counter()
-        response = client.responses.parse(
-            model=model,
-            instructions=instructions,
-            input=content,
-            text_format=schema,
-            max_output_tokens=OUTPUT_BUDGET,
-            service_tier="default",
-            truncation="disabled",
-            store=False,
-            **options,
-        )
-        if measurements is not None:
-            measurements.append(response_usage(
-                response, model, schema.__name__, perf_counter() - start, started_at,
-            ))
-        if response.status != "completed" or response.output_parsed is None:
-            raise ModelUnavailable("The model returned no complete, structured result.")
-        return response.output_parsed
+    def ask_model(schema, instructions, content, *, retrieval_stage=None):
+        options = {"reasoning": {"effort": "low"}} if known_model else {}
+        history = [{"role": "user", "content": content}] if retrieval_stage else content
+        rounds = 0
+        while True:
+            tool_options = {}
+            if retrieval_stage and retrieval_stage.limits.max_rounds and retrieval_stage.limits.max_calls:
+                can_call = retrieval_stage.can_call and rounds < retrieval_stage.limits.max_rounds
+                tool_options = {
+                    "tools": retrieval_stage.tools,
+                    "tool_choice": "auto" if can_call else "none",
+                    "include": ["reasoning.encrypted_content"],
+                }
+            if known_model:
+                payload = history if isinstance(history, str) else json.dumps(history, ensure_ascii=False)
+                estimated_input = input_tokens(schema, instructions, payload + json.dumps(tool_options)) + REQUEST_OVERHEAD
+                if estimated_input > MAX_INPUT_TOKENS or estimated_input + OUTPUT_BUDGET > CONTEXT_WINDOW:
+                    raise ModelUnavailable("The legislation and question exceed the configured model context budget.")
+            started_at = utc_timestamp()
+            start = perf_counter()
+            response = client.responses.parse(
+                model=model, instructions=instructions, input=history, text_format=schema,
+                max_output_tokens=OUTPUT_BUDGET, service_tier="default", truncation="disabled",
+                store=False, **options, **tool_options,
+            )
+            if measurements is not None:
+                measurements.append(response_usage(
+                    response, model, schema.__name__, perf_counter() - start, started_at,
+                ))
+            if response.status != "completed":
+                raise ModelUnavailable("The model returned no complete, structured result.")
+            calls = [item for item in response.output if item.type == "function_call"] if tool_options else []
+            if not calls:
+                if response.output_parsed is None:
+                    raise ModelUnavailable("The model returned no complete, structured result.")
+                return response.output_parsed
+            if tool_options["tool_choice"] == "none":
+                raise ModelUnavailable("The model requested retrieval beyond the configured limits.")
+
+            # Replay reasoning and calls for stateless continuation. The server does not store the conversation.
+            history = list(history)
+            for item in response.output:
+                history.append(item.model_dump(mode="json", exclude_none=True, exclude={
+                    "parsed_arguments": True, "content": {"__all__": {"parsed"}},
+                }))
+            for call in calls:
+                arguments = call.parsed_arguments
+                history.append({
+                    "type": "function_call_output", "call_id": call.call_id,
+                    "output": retrieval_stage.invoke(call.name, arguments if isinstance(arguments, dict) else {}),
+                })
+            rounds += 1
 
     return ask_model

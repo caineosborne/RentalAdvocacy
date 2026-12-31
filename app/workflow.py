@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from app.legislation import corpus_text
+from app.legislative_tools import RetrievalStage, source_identity
 from app.tenancy import Question, queensland_today
 
 SCOPE = """
@@ -44,10 +45,10 @@ and what happens if the issue is unresolved. The local procedure matches in the 
 retrieval leads, not an assessment that every provision applies.
 """
 PRACTICAL_TIPS = {
-    "photos": "Keep dated photos of the condition or damage.",
-    "follow_up_in_writing": "After a phone call, send a short written summary of what you discussed.",
-    "notices": "Keep a copy of the notices and note when you received them.",
-    "receipts": "Keep copies of invoices, receipts and messages about the work.",
+    "photos": "Dated photos can help you show the condition or damage later.",
+    "follow_up_in_writing": "After a call, it can help to send a quick message confirming what you discussed.",
+    "notices": "It’s worth keeping a copy of the notice and noting when you received it.",
+    "receipts": "It’s worth keeping copies of invoices, receipts and messages about the work.",
 }
 ACTIVE_FIRE = (
     "Get out of the house now if you can do so safely. Stay outside and call Triple Zero (000) "
@@ -65,10 +66,17 @@ supported next step, such as asking the agent to reissue a notice or correct an 
 
 The interface displays two sections. Return rows for them as follows:
 - “What should I do?”: use answer for the direct result and guidance for next steps, in
-  the order the user can act. Say who to contact, what to ask for or send, and any deadline
-  and what starts it. Use “must” for an obligation and “can” for an option. Put optional
-  recordkeeping in practical_tip. For a present or possibly present house fire, emit
-  safety_action first, with exactly active_house_fire as its statement, empty evidence
+  the order the user can act. Sound like a calm, experienced person helping a renter
+  decide what to do. Answer their immediate concern in everyday language. Use natural
+  contractions where they fit. Say who to contact, what to say, ask for or send, and when.
+  Keep the exact deadline and its trigger, and name any required form or procedure.
+  Use “must” for an obligation and “can” for an option. Reassure where the cited law supports
+  it without promising an outcome or suggesting the renter can delay a required step.
+  Include a qualification here when it changes what the renter should do. Leave detailed
+  statutory explanations to the law section. Avoid extra headings and repeated steps.
+  Place any useful practical_tip row alongside the action it supports.
+  For a present or possibly present house fire, emit safety_action first, with exactly
+  active_house_fire as its statement, empty evidence
   and not_applicable as the basis. The interface supplies verified evacuation guidance.
   For the rental answer, say to report known damage as soon as practicable once safe
   when section 217(1) supports it. Give the first-contact rule separately and distinguish
@@ -103,7 +111,7 @@ Return separate atomic rows:
 - limitation: a specific uncertainty, historical gap or outside dependency. Avoid generic warnings.
 - practical_tip: an optional, relevant recordkeeping suggestion, never a legal instruction or
   deadline. Put only a practical-tip ID in statement. Use an empty evidence list and
-  not_applicable as the basis. Keep these separate from legal guidance.
+  not_applicable as the basis. Give it its own row so it can appear alongside guidance.
 - answer, interpretation, condition and guidance: legislative statements. Cite numbered evidence
   spans for every material part, including relevant qualifications. Put statutory references
   in the evidence spans rather than writing out citation strings in the answer.
@@ -156,6 +164,17 @@ calculation alone is partial even if it is useful. Use insufficient only
 when no meaningful answer is available, and outside_scope if the material question requires
 authority outside the corpus. Do not reject an otherwise supported answer merely because a
 separate claim failed. Flag material gaps and reject speculation, not legitimate interpretation.
+"""
+
+
+RETRIEVE_AS_NEEDED = """
+You can use the local retrieval tools when a missing provision could change the result.
+Read a material cross-reference, exception, transition or definition before relying on it.
+Use get_provision for known IDs and get_definition for a term whose legal meaning matters.
+Use get_references when the relevant ID is unclear or another provision may qualify this one.
+A heading, reference ID or unresolved notice is only a lead. Use numbered legislative text as
+evidence. Avoid fetching provisions that are already available or do not affect this case.
+If a material dependency remains unavailable, qualify the affected conclusion.
 """
 
 
@@ -289,7 +308,8 @@ def validate_evidence(interpretation, retrieved):
             subsection = evidence_subsection(record, span.first_line, span.last_line)
             label = citation_label(record)
             evidence.append({
-                **span.model_dump(),
+                **span.model_dump(), **source_identity(record),
+                "version": record["instrument"]["version"],
                 "text": "\n".join(record["lines"][span.first_line - 1:span.last_line]),
                 "label": f"{record['instrument']['title']} · {record['label']} {record['heading']}",
                 "url": record["url"],
@@ -300,7 +320,7 @@ def validate_evidence(interpretation, retrieved):
     return rows
 
 
-def answer_question(question, candidates, ask_model, *, case_details=None, enrich=None):
+def answer_question(question, candidates, ask_model, *, case_details=None, lookup=None, enrich=None, trace=None):
     if not candidates:
         return {"sections": [], "rows": [], "outcome": "insufficient", "dependencies": [],
                 "diagnostics": {"stopped_after": "retrieval"}}
@@ -317,6 +337,8 @@ def answer_question(question, candidates, ask_model, *, case_details=None, enric
     selection_input = corpus_text(candidates) + "\n\nCase:\n" + json.dumps(case, ensure_ascii=False)
     selection = ask_model(Selection, SELECT, selection_input)
     retrieved = retrieve_sections(selection, candidates)
+    if trace is not None:
+        trace.update(selection=selection, selected_ids=list(retrieved), queensland_today=case["queensland_today"])
     if procedure and not (selection.outside_scope and not retrieved):
         procedure_selection = Selection(provisions=[
             SelectionItem(provision_id=key, reason=topic) for key, topic in procedure.items()
@@ -331,25 +353,62 @@ def answer_question(question, candidates, ask_model, *, case_details=None, enric
 
     initial_ids = list(retrieved)
     dependencies = []
-    if enrich is not None:
-        retrieved, dependencies = enrich(retrieved)
-    context = {**case, "provisions": numbered_context(retrieved)}
-    if dependencies:
-        context["unresolved_dependencies"] = [
-            {"parent": dependency["parent"], "kind": dependency["kind"],
-             "label": dependency["label"], "target": dependency["target"]}
-            for dependency in dependencies
-        ]
-    draft = ask_model(Interpretation, INTERPRET, json.dumps(context, ensure_ascii=False))
+    tool_calls = []
+    if lookup is not None:
+        initial = lookup.initial_context(retrieved)
+        interpretation_stage = RetrievalStage(lookup, "Interpretation", initial)
+        context = {**case, "provisions": [lookup.context(record) for record in initial.values()]}
+        if trace is not None:
+            trace["draft_context"] = [
+                {**item, "provenance": initial[item["id"]]["provenance"]} for item in context["provisions"]
+            ]
+        draft = ask_model(
+            Interpretation, INTERPRET + RETRIEVE_AS_NEEDED, json.dumps(context, ensure_ascii=False),
+            retrieval_stage=interpretation_stage,
+        )
+        retrieved = interpretation_stage.available
+    else:
+        if enrich is not None:
+            retrieved, dependencies = enrich(retrieved)
+        context = {**case, "provisions": numbered_context(retrieved)}
+        if dependencies:
+            context["unresolved_dependencies"] = dependencies
+        draft = ask_model(Interpretation, INTERPRET, json.dumps(context, ensure_ascii=False))
+
     rows = validate_evidence(draft, retrieved)
     reasons = {f"reason:{key}": retrieved[key]["reason"] for key in initial_ids if key not in procedure}
-
-    review_input = {**context, "rows": rows, "relevance_reasons": reasons}
-    review = ask_model(Review, REVIEW, json.dumps(review_input, ensure_ascii=False))
+    if lookup is not None:
+        cited = {span["provision_id"] for row in rows.values() for span in row["evidence"]}
+        review_context = lookup.complete({key: record for key, record in retrieved.items() if key in cited})
+        review_stage = RetrievalStage(lookup, "Review", review_context)
+        context = {
+            **case, "provisions": [lookup.context(record) for record in review_context.values()],
+            "other_provision_leads": {key: record["heading"] for key, record in retrieved.items() if key not in review_context},
+        }
+        review_input = {**context, "rows": rows, "relevance_reasons": reasons}
+        if trace is not None:
+            trace.update(review_context=context["provisions"], review_leads=context["other_provision_leads"])
+        review = ask_model(
+            Review, REVIEW + RETRIEVE_AS_NEEDED, json.dumps(review_input, ensure_ascii=False),
+            retrieval_stage=review_stage,
+        )
+        for key, record in review_stage.added.items():
+            retrieved.setdefault(key, record)
+        tool_calls = interpretation_stage.calls + review_stage.calls
+        dependencies = [notice for record in retrieved.values() for notice in lookup.notices(record)]
+    else:
+        review_input = {**context, "rows": rows, "relevance_reasons": reasons}
+        review = ask_model(Review, REVIEW, json.dumps(review_input, ensure_ascii=False))
     # Missing, unknown, or duplicate decisions never approve a row or reason.
     decisions = {}
     for decision in review.decisions:
         decisions[decision.key] = decision.key not in decisions and decision.approved
+    if trace is not None:
+        trace["claims"] = [
+            {"key": f"row:{index}", "draft": row, "validated": rows.get(f"row:{index}"),
+             "decision": decisions.get(f"row:{index}")}
+            for index, row in enumerate(draft.rows)
+        ]
     approved = [row for key, row in rows.items() if decisions.get(key)]
     sections = [
         {**section, "reason": section["reason"] if key in procedure or key not in initial_ids or decisions.get(f"reason:{key}")
@@ -367,7 +426,7 @@ def answer_question(question, candidates, ask_model, *, case_details=None, enric
         outcome = "partial"
     return {
         "sections": sections, "rows": approved, "outcome": outcome,
-        "initial_ids": initial_ids, "dependencies": dependencies,
+        "initial_ids": initial_ids, "dependencies": dependencies, "tool_calls": tool_calls,
         "diagnostics": {
             "stopped_after": "review", "interpretation_outcome": draft.outcome, "review_outcome": review.outcome,
             "legal_rows_drafted": sum(row.kind in LEGAL for row in draft.rows),
