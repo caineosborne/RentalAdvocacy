@@ -129,14 +129,16 @@ def links_for(identifier, record, index, definitions):
     ]
 
 
-def reverse_candidates(identifier, record, universe, index, question_words, *, min_relevance=3):
+def reverse_candidates(identifier, record, universe, index, question_words, *, min_relevance=3, include_tables=False):
     parent_words = words(record["heading"])
     ranked = []
     seen = set()
     for link in index["reverse"].get(identifier, []):
         source = link["source"]
         other = universe.get(source)
-        if not other or other["kind"] != "section" or source in seen:
+        if not other or source in seen:
+            continue
+        if other["kind"] != "section" and not (include_tables and other["kind"] == "heading" and other["tables"]):
             continue
         seen.add(source)
         heading = words(other["heading"])

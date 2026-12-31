@@ -116,7 +116,7 @@ def configured_model(measurements=None):
     model = configured_model_id()
     known_model = model in STANDARD_RATES
 
-    def ask_model(schema, instructions, content, *, retrieval_stage=None):
+    def ask_model(schema, instructions, content, *, retrieval_stage=None, stage_label=None):
         options = {"reasoning": {"effort": "low"}} if known_model else {}
         history = [{"role": "user", "content": content}] if retrieval_stage else content
         rounds = 0
@@ -143,7 +143,7 @@ def configured_model(measurements=None):
             )
             if measurements is not None:
                 measurements.append(response_usage(
-                    response, model, schema.__name__, perf_counter() - start, started_at,
+                    response, model, stage_label or schema.__name__, perf_counter() - start, started_at,
                 ))
             if response.status != "completed":
                 raise ModelUnavailable("The model returned no complete, structured result.")

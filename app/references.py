@@ -8,13 +8,14 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from app.legislation import DATA, INSTRUMENTS
 
 INDEX_PATH = DATA / "processed" / "references.json"
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 ACT = "act-2008-073"
 REGULATION = "sl-2025-0089"
 HOST = "www.legislation.qld.gov.au"
 NUMBER = r"\d+[A-Za-z]*(?:\([0-9A-Za-z]+\))*"
 SECTION = re.compile(
-    rf"(?<!\w)(?P<form>sections?|ss?\.?)\s+(?P<items>{NUMBER}(?:(?:\s*,\s*|\s+(?:and|or|to)\s+){NUMBER})*)",
+    rf"(?<!\w)(?P<form>sections?|ss?\.?|clauses?|cls?\.?)\s+"
+    rf"(?P<items>{NUMBER}(?:(?:\s*,\s*|\s+(?:and|or|to)\s+){NUMBER})*)",
     re.IGNORECASE,
 )
 SUBSECTION = re.compile(r"(?<!\w)subsections?\s*\((\d+[A-Za-z]*)\)", re.IGNORECASE)
@@ -22,9 +23,14 @@ CONTAINER = re.compile(
     r"\b(chapter|part|division|subdivision|schedule|ch|pt|div|sdiv|sch)\.?\s+(\d+[A-Za-z]*)\b",
     re.IGNORECASE,
 )
-EXTERNAL_TITLE = re.compile(
-    r"\s+of (?:the )?([A-Z][\w’' -]+? (?:Act|Regulation|Rules) \d{4})(?:\s*\([A-Za-z]+\))?"
-)
+SCHEDULE = r"sch\.\d+[A-Za-z]*"
+SCHEDULE_CLAUSE = re.compile(rf"(?P<schedule>{SCHEDULE})-sec\.(?P<number>\d+[A-Za-z]*)(?:-oc\.\d+)?$")
+TITLE = r"[A-Z][\w’'() -]*? (?:Act|Regulation|Rules) \d{4}"
+FOLLOWING_TITLE = re.compile(rf"\s+of (?:the )?({TITLE})(?:\s*\([A-Za-z]+\))?")
+PRECEDING_TITLE = re.compile(rf"({TITLE})(?:\s*\([A-Za-z]+\))?\s*,\s*$")
+ACT_TITLE = "residential tenancies and rooming accommodation act 2008"
+REGULATION_TITLE = "residential tenancies and rooming accommodation regulation 2025"
+ACT_SECTION_RULE = "a reference to a numbered section is a reference to the section in the " + ACT_TITLE
 PREFIX = {
     "chapter": "ch", "part": "pt", "division": "div", "subdivision": "sdiv", "schedule": "sch",
     "ch": "ch", "pt": "pt", "div": "div", "sdiv": "sdiv", "sch": "sch",
@@ -89,27 +95,49 @@ def linked_reference(link, record, corpus, anchors):
     )
 
 
-def bare_sections(text, record, corpus, anchors, line, linked):
+def linked_pinpoint_matches(entry, number, clause):
+    citation = SECTION.match(entry["label"])
+    if citation and citation["form"].casefold().startswith("cl") != clause:
+        return False
+    return re.search(rf"\b{re.escape(number)}\b", entry["label"], re.IGNORECASE)
+
+
+def bare_sections(text, record, corpus, anchors, line, linked, agreement_parts, schedule_clauses):
     source = record["instrument"]["id"]
     local_anchor = record["id"].split(":", 1)[1]
-    schedule = re.match(r"sch\.\d+[A-Za-z]*", local_anchor)
+    schedule_match = re.match(SCHEDULE, local_anchor)
+    schedule = schedule_match.group().casefold() if schedule_match else None
     for match in SECTION.finditer(text):
         # A former provision cannot be resolved against a current consolidation.
-        historical = re.search(r"\b(?:former|repealed|pre-amended)\s*$", text[:match.start()], re.IGNORECASE)
+        before = text[:match.start()]
+        historical = re.search(r"\b(?:former|repealed|pre-amended)\s*$", before, re.IGNORECASE)
         tail = text[match.end():]
-        external = EXTERNAL_TITLE.match(tail)
-        title = external.group(1).casefold() if external else ""
-        if title == "residential tenancies and rooming accommodation act 2008":
-            instrument = ACT
-        elif title == "residential tenancies and rooming accommodation regulation 2025":
-            instrument = REGULATION
-        elif external:
-            if not any(item["status"] == "external" for item in linked):
-                yield reference(match.group() + external.group(), line, status="external")
+        clause = match["form"].casefold().startswith("cl")
+        explicit_schedule = re.match(r"\s+(?:of|in)\s+(?:this schedule\b|schedule\s+(\d+[A-Za-z]*)\b)",
+                                     tail, re.IGNORECASE)
+        local = clause or explicit_schedule is not None
+        target_schedule = f"sch.{explicit_schedule[1].casefold()}" if explicit_schedule and explicit_schedule[1] else schedule
+        if clause and not target_schedule:
             continue
-        elif re.match(r"\s+of the Act\b", tail, re.IGNORECASE) and source == REGULATION:
+        named = FOLLOWING_TITLE.match(tail)
+        if not named and schedule:
+            named = PRECEDING_TITLE.search(before)
+        title = named.group(1).casefold().removeprefix("the ") if named else ""
+        if title == ACT_TITLE:
             instrument = ACT
-        elif source == REGULATION and re.match(r"\s*Act,\s*$", text[:match.start()]):
+        elif title == REGULATION_TITLE:
+            instrument = REGULATION
+        elif named:
+            if not any(item["status"] == "external" for item in linked):
+                yield reference(f"{match.group()} ({named.group(1)})", line, status="external")
+            continue
+        elif local or re.match(r"\s+of (?:this|the) regulation\b", tail, re.IGNORECASE):
+            instrument = source
+        elif source == REGULATION and (
+            re.match(r"\s+of the Act\b", tail, re.IGNORECASE)
+            or re.search(r"\bAct,\s*$", before)
+            or (schedule in agreement_parts and schedule in record["scope"])
+        ):
             instrument = ACT
         else:
             instrument = source
@@ -122,19 +150,19 @@ def bare_sections(text, record, corpus, anchors, line, linked):
         for item in items:
             number, _, rest = item.partition("(")
             subsection = rest.split(")", 1)[0] or None
-            link_match = any(
-                re.search(rf"\b{re.escape(number)}\b", entry["label"], re.IGNORECASE)
-                for entry in linked
-            )
-            if link_match:
+            if any(linked_pinpoint_matches(entry, number, clause) for entry in linked):
                 continue
-            label = f"section {item}"
+            label = f"{'clause' if clause else 'section'} {item}"
             if historical:
                 yield reference(label, line, status="unresolved")
                 continue
             anchor = f"sec.{number}"
-            if schedule and instrument == source and record["heading"] != "Dictionary":
-                anchor = f"{schedule.group()}-{anchor}"
+            if local:
+                candidates = schedule_clauses.get((instrument, target_schedule, number.casefold()), ())
+                if len(candidates) != 1:
+                    yield reference(label, line, status="unresolved", subsection=subsection)
+                    continue
+                anchor = candidates[0].split(":", 1)[1]
             yield resolve_anchor(instrument, anchor, label, corpus, anchors, line, subsection=subsection)
     for match in SUBSECTION.finditer(text):
         if not subsection_exists(record, match.group(1)):
@@ -180,7 +208,7 @@ def bare_containers(text, record, corpus, anchors, line, linked):
         )
 
 
-def extract_references(record, corpus, anchors):
+def extract_references(record, corpus, anchors, agreement_parts, schedule_clauses):
     by_line = defaultdict(list)
     for link in record["reference_links"]:
         item = linked_reference(link, record, corpus, anchors)
@@ -191,7 +219,7 @@ def extract_references(record, corpus, anchors):
     for line, text in [(None, record["heading"]), *enumerate(record["lines"], 1)]:
         linked = by_line[line]
         for item in [
-            *linked, *bare_sections(text, record, corpus, anchors, line, linked),
+            *linked, *bare_sections(text, record, corpus, anchors, line, linked, agreement_parts, schedule_clauses),
             *bare_containers(text, record, corpus, anchors, line, linked),
         ]:
             key = (item["target"] or item["url"] or item["label"], item["status"], item["subsection"])
@@ -213,7 +241,24 @@ def build_reference_index(corpus):
             anchors.setdefault((prefix + anchor).casefold(), target)
     # Definitions are linked using their real targets, but bounds checks use the owning provision.
     owners = {**corpus}
+    # The Regulation's agreement interpretation distinguishes numbered Act sections from its clauses.
+    # The clause part excludes the preceding tenancy-information items that reuse the same numbers.
+    agreement_parts = {
+        record["scope"][0].casefold(): record["scope"][1]
+        for record in corpus.values()
+        if (record["instrument"]["id"] == REGULATION and len(record["scope"]) >= 2
+            and re.fullmatch(SCHEDULE, record["scope"][0])
+            and any(ACT_SECTION_RULE in text.casefold() for text in record["lines"]))
+    }
+    schedule_clauses = defaultdict(list)
     for key, record in corpus.items():
+        instrument, anchor = key.split(":", 1)
+        clause = SCHEDULE_CLAUSE.fullmatch(anchor)
+        if clause and record["kind"] == "section":
+            schedule = clause["schedule"].casefold()
+            clause_part = agreement_parts.get(schedule) if instrument == REGULATION else None
+            if not clause_part or clause_part in record["scope"]:
+                schedule_clauses[instrument, schedule, clause["number"].casefold()].append(key)
         for definition in record["definitions"]:
             owners.setdefault(f"{record['instrument']['id']}:{definition['anchor']}", record)
     forward, reverse, containers = {}, defaultdict(list), defaultdict(list)
@@ -222,7 +267,7 @@ def build_reference_index(corpus):
         if record["kind"] == "section" and record["text"]:
             for scope in record["scope"]:
                 containers[f"{record['instrument']['id']}:{scope}"].append(key)
-        links = extract_references(record, owners, anchors)
+        links = extract_references(record, owners, anchors, agreement_parts, schedule_clauses)
         if links:
             forward[key] = links
         for item in links:

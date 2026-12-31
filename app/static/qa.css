@@ -37,9 +37,25 @@
 }
 .qa-step { margin-inline: .3rem .5rem; }
 .qa-count { display: inline-block; margin-inline-start: .6rem; }
+.qa-stage-description {
+  display: block;
+  margin: .2rem 0 0 2rem;
+  font-size: .9rem;
+  font-weight: 400;
+}
 .qa-content { padding: .65rem clamp(.8rem, 3vw, 1.25rem) 1rem; overflow-wrap: anywhere; }
 .qa-content h3 { font-size: 1rem; margin-block: 1.1rem .35rem; }
 .qa-content p, .qa-content ul, .qa-content blockquote { margin-block: .55rem; }
 .qa-content pre { white-space: pre-wrap; font-size: .9rem; }
+.qa-copy { margin-block: .65rem; }
+.qa-copy .qa-copy-button {
+  padding: .3rem .65rem;
+  background: var(--qa-card);
+  color: var(--qa-accent);
+  border-color: var(--qa-rule);
+  font-size: .9rem;
+}
+.qa-copy [role="status"] { margin-inline-start: .5rem; font-size: .9rem; }
+.qa-copy textarea[hidden] { display: none; }
 .qa-record { border-block-end: 1px solid var(--qa-rule); padding-block: .5rem; }
 .qa-records > li { margin-block: .4rem; }

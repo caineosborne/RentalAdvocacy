@@ -79,6 +79,48 @@ def test_historical_and_bare_external_references_are_not_replaced_with_current_s
     assert {item["kind"] for item in notices} == {"unresolved reference", "external legislation"}
 
 
+def test_schedule_sections_and_clauses_resolve_to_distinct_namespaces():
+    source = record("sch.1-sec.1", [
+        "See s 2(1) and clause 2(2).",
+        "See section 2(3) of this schedule.",
+        "See clause 2 of schedule 3.",
+        "See clause 4.",
+    ], scope=["sch.1"], links=[{"url": "https://www.legislation.qld.gov.au/view/html/current/act-2008-073#sec.2",
+                                "label": "s 2(1)", "line": 1}])
+    act_section = record("sec.2", ["(1) Text in the Act body."])
+    clause = record("sch.1-sec.2", ["(2) A local clause.", "(3) Further local text."], scope=["sch.1"])
+    other_clause = record("sch.3-sec.2", ["A clause in another schedule."], scope=["sch.3"])
+    unrelated_section = record("sec.4", ["A body section is not a local clause."])
+    other_schedule = record("sch.3", [], kind="heading")
+    index = build_reference_index(corpus_of(source, act_section, clause, other_schedule, other_clause, unrelated_section))
+
+    assert [(link["line"], link["target"], link["subsection"], link["status"])
+            for link in index["forward"][source["id"]]] == [
+        (1, act_section["id"], "1", "resolved"),
+        (1, clause["id"], "2", "resolved"),
+        (2, clause["id"], "3", "resolved"),
+        (3, other_clause["id"], None, "resolved"),
+        (3, other_schedule["id"], None, "resolved"),
+        (4, None, None, "unresolved"),
+    ]
+
+
+def test_official_schedule_references_follow_the_agreement_interpretation_rule():
+    index = load_reference_index(load_corpus(include_empty=True))
+    forward = index["forward"]
+    table = f"{ACT}:sch.1-pt.1-div.1"
+    assert any(link["line"] == 13 and link["target"] == f"{ACT}:sec.286" for link in forward[table])
+    assert any(link["source"] == table and link["line"] == 13 for link in index["reverse"][f"{ACT}:sec.286"])
+
+    agency = f"{REGULATION}:sch.1-sec.47"
+    assert {link["target"] for link in forward[agency]} == {f"{ACT}:sec.{number}" for number in (24, 25, 206)}
+    assert any(link["source"] == agency for link in index["reverse"][f"{ACT}:sec.206"])
+    assert any(link["target"] == f"{REGULATION}:sec.10" for link in forward[f"{REGULATION}:sch.1"])
+    assert any(link["target"] == f"{REGULATION}:sch.1-sec.8-oc.2" and link["subsection"] == "1"
+               for link in forward[f"{REGULATION}:sch.1-sec.7"])
+    assert all(link["target"] != f"{ACT}:sec.24" for link in forward[f"{REGULATION}:sch.1-sec.48"])
+
+
 def test_container_references_limit_to_relevant_members_and_flag_the_rest():
     source = record("sec.1", ["See part 2, division 1 and schedule 1."], scope=["ch.1", "ch.1-pt.1"])
     division = record("ch.1-pt.2-div.1", [], kind="heading", heading="Division 1")

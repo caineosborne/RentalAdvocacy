@@ -234,8 +234,11 @@ def test_qa_view_traces_stage_retrieval_and_review(monkeypatch):
     inputs, rag, selection, drafting, checks, review, answer, sources = soup.select("details.qa-stage")
     assert "When can the agent enter?" in inputs.get_text()
     assert "1 candidate" in rag.summary.get_text()
+    assert "2 sent to drafting" in selection.summary.get_text()
     assert f"From {rule}" in selection.get_text()
     assert selection.select_one(".source-lines")
+    assert "2 to start + 1 added = 3 available" in drafting.summary.get_text()
+    assert len(soup.select(".qa-stage-description")) == 7
     assert "get_references" in drafting.get_text()
     assert drafting.find("a", href=f"#provision-{draft_extra}")
     assert "Draft with an unread citation." in checks.get_text()
@@ -246,11 +249,26 @@ def test_qa_view_traces_stage_retrieval_and_review(monkeypatch):
     assert "Draft that review rejects." not in answer.get_text()
     assert sources.find(id=f"provision-{review_extra}").select_one(".source-lines")
 
+    corpus = main.load_corpus()
+    for stage, ids in (
+        (rag, [rule]),
+        (selection, [rule, mandatory]),
+        (drafting, [rule, mandatory, draft_extra]),
+        (checks, [rule, draft_extra]),
+        (review, [rule, mandatory, draft_extra, review_extra]),
+        (answer, [rule]),
+        (sources, [rule, mandatory, draft_extra, review_extra]),
+    ):
+        headings = [f"{corpus[key]['label']} {corpus[key]['heading']}".strip() for key in ids]
+        assert stage.select_one(".qa-copy textarea").get_text().splitlines() == headings
+    assert inputs.select_one(".qa-copy-button") is None
+
     schemas.clear()
     monkeypatch.setattr(main, "hybrid_search", lambda *_: {})
     empty = client.post("/qa/answer", json={"question": "When can the agent enter?"})
     assert empty.status_code == 200
     assert "Selection was skipped" in empty.text
+    assert "qa-copy-button" not in empty.text
     assert not schemas
 
 

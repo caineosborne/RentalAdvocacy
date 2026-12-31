@@ -63,3 +63,22 @@ result.addEventListener("click", (event) => {
     if (parent instanceof HTMLDetailsElement) parent.open = true;
   }
 });
+
+result.addEventListener("click", async (event) => {
+  const copy = event.target.closest(".qa-copy-button");
+  if (!copy) return;
+
+  const controls = copy.closest(".qa-copy");
+  const headings = controls.querySelector("textarea");
+  const message = controls.querySelector('[role="status"]');
+  message.textContent = "";
+  try {
+    await navigator.clipboard.writeText(headings.value);
+    headings.hidden = true;
+    message.textContent = "Headings copied.";
+  } catch {
+    headings.hidden = false;
+    headings.select();
+    message.textContent = "Copy the selected headings manually.";
+  }
+});

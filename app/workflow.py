@@ -86,6 +86,12 @@ The interface displays two sections. Return rows for them as follows:
   condition for material limits or exceptions. Explain the legal basis without repeating
   the action list. Put statutory references in evidence spans; the interface adds citations.
 
+Identify the user's underlying practical concern and answer it directly. Distinguish whether
+the process followed so far is valid from what the parties are substantively entitled or
+required to do. Check each independent legal protection or requirement that could change the
+outcome, even when one procedural defect already resolves the immediate question. Explain
+what would still apply if the defect were corrected. Keep exceptions relevant to the facts.
+
 Start with the common scenario and state an assumption in the answer if it changes the
 conclusion. If one missing fact materially changes what the user should do, give the
 plausible branches and next steps up front, with supporting evidence for each. Ask a
@@ -171,10 +177,29 @@ RETRIEVE_AS_NEEDED = """
 You can use the local retrieval tools when a missing provision could change the result.
 Read a material cross-reference, exception, transition or definition before relying on it.
 Use get_provision for known IDs and get_definition for a term whose legal meaning matters.
+When a rule points to a schedule, part or division, use get_provision to read the relevant
+subordinate text or table before drafting the answer. A partial result covers only the
+returned provisions. Use any remaining IDs to look up material omissions if needed.
+In table rows, a numeric cell points to one numbered line. A cell object gives its line range and spans.
 Use get_references when the relevant ID is unclear or another provision may qualify this one.
 A heading, reference ID or unresolved notice is only a lead. Use numbered legislative text as
 evidence. Avoid fetching provisions that are already available or do not affect this case.
 If a material dependency remains unavailable, qualify the affected conclusion.
+"""
+
+REQUEST_CORRECTION = """
+Set correction only when text retrieved by your tools that was unavailable to interpretation
+changes a substantive conclusion or supplies evidence needed to complete the answer. The IDs
+in other_provision_leads were already available during interpretation. Name the specific gap or
+change in issue and cite exact line spans from newly retrieved provisions in evidence.
+Set correction to null when new retrieval only confirms or supplements the draft.
+Return normal approval decisions for the draft even when requesting a correction.
+"""
+
+REVISE = """
+Produce a complete revised answer to the original question. Address correction.issue using the
+newly supplied provisions and their exact numbered lines. Keep any earlier points that remain
+relevant and supported. Cite the evidence for each revised legal claim.
 """
 
 
@@ -220,9 +245,15 @@ class Decision(ModelOutput):
     approved: bool
 
 
+class Correction(ModelOutput):
+    issue: str
+    evidence: list[Span]
+
+
 class Review(ModelOutput):
     outcome: Outcome
     decisions: list[Decision]
+    correction: Correction | None = None
 
 
 LEGAL = {"interpretation", "condition", "answer", "guidance"}
@@ -264,6 +295,10 @@ def citation_label(record):
         return f"{instrument} sch {schedule} cl {record['label']}"
     if anchor.startswith("sec."):
         return f"{instrument} s {record['label']}"
+    if record["kind"] == "heading":
+        hierarchy = re.findall(r"(?:^|-)(ch|sch|pt|div|sdiv)\.(\d+[A-Za-z]*)(?=-|$)", anchor)
+        if hierarchy:
+            return " ".join([instrument, *(f"{kind} {number}" for kind, number in hierarchy)])
     return f"{instrument} {record['label']}"
 
 
@@ -318,6 +353,46 @@ def validate_evidence(interpretation, retrieved):
         else:
             rows[f"row:{index}"] = {"kind": row.kind, "basis": row.basis, "statement": row.statement, "evidence": evidence}
     return rows
+
+
+def review_payload(case, rows, reasons, retrieved, lookup):
+    cited = {span["provision_id"] for row in rows.values() for span in row["evidence"]}
+    sources = lookup.complete({key: record for key, record in retrieved.items() if key in cited})
+    return sources, {
+        **case, "provisions": [lookup.context(record) for record in sources.values()],
+        "other_provision_leads": {key: record["heading"] for key, record in retrieved.items() if key not in sources},
+        "rows": rows, "relevance_reasons": reasons,
+    }
+
+
+def correction_sources(correction, draft_sources, review_added):
+    if not correction or not correction.issue.strip() or not correction.evidence:
+        return {}
+    sources = {}
+    for span in correction.evidence:
+        source = review_added.get(span.provision_id)
+        if span.provision_id in draft_sources or not source:
+            return {}
+        if not 1 <= span.first_line <= span.last_line <= len(source["lines"]):
+            return {}
+        sources[span.provision_id] = source
+    return sources
+
+
+def review_decisions(review):
+    # Missing, unknown, or duplicate decisions never approve a row or reason.
+    decisions = {}
+    for decision in review.decisions:
+        decisions[decision.key] = decision.key not in decisions and decision.approved
+    return decisions
+
+
+def trace_claims(draft, rows, decisions):
+    return [
+        {"key": f"row:{index}", "draft": row, "validated": rows.get(f"row:{index}"),
+         "decision": decisions.get(f"row:{index}")}
+        for index, row in enumerate(draft.rows)
+    ]
 
 
 def answer_question(question, candidates, ask_model, *, case_details=None, lookup=None, enrich=None, trace=None):
@@ -377,21 +452,19 @@ def answer_question(question, candidates, ask_model, *, case_details=None, looku
 
     rows = validate_evidence(draft, retrieved)
     reasons = {f"reason:{key}": retrieved[key]["reason"] for key in initial_ids if key not in procedure}
+    corrected = False
     if lookup is not None:
-        cited = {span["provision_id"] for row in rows.values() for span in row["evidence"]}
-        review_context = lookup.complete({key: record for key, record in retrieved.items() if key in cited})
+        review_context, review_input = review_payload(case, rows, reasons, retrieved, lookup)
         review_stage = RetrievalStage(lookup, "Review", review_context)
-        context = {
-            **case, "provisions": [lookup.context(record) for record in review_context.values()],
-            "other_provision_leads": {key: record["heading"] for key, record in retrieved.items() if key not in review_context},
-        }
-        review_input = {**context, "rows": rows, "relevance_reasons": reasons}
         if trace is not None:
-            trace.update(review_context=context["provisions"], review_leads=context["other_provision_leads"])
+            trace.update(review_context=review_input["provisions"], review_leads=review_input["other_provision_leads"])
         review = ask_model(
-            Review, REVIEW + RETRIEVE_AS_NEEDED, json.dumps(review_input, ensure_ascii=False),
+            Review, REVIEW + RETRIEVE_AS_NEEDED + REQUEST_CORRECTION, json.dumps(review_input, ensure_ascii=False),
             retrieval_stage=review_stage,
         )
+        draft_sources = retrieved
+        new_evidence = correction_sources(review.correction, draft_sources, review_stage.added)
+        retrieved = dict(draft_sources)
         for key, record in review_stage.added.items():
             retrieved.setdefault(key, record)
         tool_calls = interpretation_stage.calls + review_stage.calls
@@ -399,16 +472,29 @@ def answer_question(question, candidates, ask_model, *, case_details=None, looku
     else:
         review_input = {**context, "rows": rows, "relevance_reasons": reasons}
         review = ask_model(Review, REVIEW, json.dumps(review_input, ensure_ascii=False))
-    # Missing, unknown, or duplicate decisions never approve a row or reason.
-    decisions = {}
-    for decision in review.decisions:
-        decisions[decision.key] = decision.key not in decisions and decision.approved
     if trace is not None:
-        trace["claims"] = [
-            {"key": f"row:{index}", "draft": row, "validated": rows.get(f"row:{index}"),
-             "decision": decisions.get(f"row:{index}")}
-            for index, row in enumerate(draft.rows)
-        ]
+        trace.update(claims=trace_claims(draft, rows, review_decisions(review)),
+                     draft_outcome=draft.outcome, review_outcome=review.outcome,
+                     legal_rows_drafted=sum(row.kind in LEGAL for row in draft.rows),
+                     legal_rows_checked=sum(row["kind"] in LEGAL for row in rows.values()))
+    if lookup is not None and new_evidence:
+        corrected = True
+        revision_sources = lookup.complete({**draft_sources, **new_evidence})
+        revision_input = {
+            **case, "provisions": [lookup.context(record) for record in revision_sources.values()],
+            "previous_draft": list(rows.values()), "correction": review.correction.model_dump(),
+        }
+        draft = ask_model(Interpretation, INTERPRET + REVISE, json.dumps(revision_input, ensure_ascii=False),
+                          stage_label="Revised interpretation")
+        rows = validate_evidence(draft, revision_sources)
+        _, final_review_input = review_payload(case, rows, reasons, revision_sources, lookup)
+        review = ask_model(Review, REVIEW + "\nThis is the final review. Return correction as null.",
+                           json.dumps(final_review_input, ensure_ascii=False), stage_label="Final review")
+        if trace is not None:
+            trace["correction"] = {"issue": revision_input["correction"]["issue"],
+                                   "provision_ids": list(new_evidence),
+                                   "claims": trace_claims(draft, rows, review_decisions(review))}
+    decisions = review_decisions(review)
     approved = [row for key, row in rows.items() if decisions.get(key)]
     sections = [
         {**section, "reason": section["reason"] if key in procedure or key not in initial_ids or decisions.get(f"reason:{key}")
@@ -429,6 +515,7 @@ def answer_question(question, candidates, ask_model, *, case_details=None, looku
         "initial_ids": initial_ids, "dependencies": dependencies, "tool_calls": tool_calls,
         "diagnostics": {
             "stopped_after": "review", "interpretation_outcome": draft.outcome, "review_outcome": review.outcome,
+            "correction_applied": corrected,
             "legal_rows_drafted": sum(row.kind in LEGAL for row in draft.rows),
             "legal_rows_with_valid_evidence": sum(row["kind"] in LEGAL for row in rows.values()),
             "legal_rows_approved": sum(row["kind"] in LEGAL for row in approved),
